@@ -306,7 +306,8 @@ are in [PROTOCOL.md](../PROTOCOL.md#project-discovery).
 | `TOWER_CARD_WIDTH` | terminal width, else `80` | Render width for `tower-card` (floor 46) |
 | `TOWER_LEARNINGS_BUDGET` | `60` | Entry count `tower-learnings --check` measures against |
 | `TOWER_TASK` | set by dispatch | The implementor's task id |
-| `TOWER_ROLE` | set by dispatch | The sender label for `tower send` and the default role for `tower inbox`; dispatch sets `implementor-<task-id>` on a session it launches |
+| `TOWER_ROLE` | set by launch command | The sender label for `tower send` and the default role for `tower inbox`; `tower-orchestrate` sets `orchestrator`, and dispatch sets `implementor-<task-id>` |
+| `TOWER_ORCH_CONTEXT_LIMIT` | unset | `tower-orchestrate` passes a value from 100000 to 1000000 to Claude Code as `--autocompact <tokens>`. For an orchestrator started by hand, put `--autocompact <tokens>` and `TOWER_ROLE=orchestrator` in its launch command. `CLAUDE_CODE_AUTO_COMPACT_WINDOW` overrides this value |
 | `TOWER_PROJECT_DIR` | unset | First link in the project-discovery chain |
 | `TOWER_NOTIFY_COMMAND` | unset | An executable that `tower-notify` runs with the title and the message, instead of a desktop notification |
 
@@ -379,6 +380,8 @@ card input, and the orchestrator's share of both as a percent. Unknown values pr
 
 `tower usage --note-orchestrator` records the current Claude session once. It reads the
 session registry selected by `CLAUDE_PID` and appends to the project's runtime usage log.
+Its compact window is `CLAUDE_CODE_AUTO_COMPACT_WINDOW` when set, otherwise
+`TOWER_ORCH_CONTEXT_LIMIT` when set, otherwise unknown (`-` in the report).
 It exits 1 when no registry is available. Report usage errors exit 2; read errors exit 1.
 
 ## Core ideas

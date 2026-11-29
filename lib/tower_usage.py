@@ -75,7 +75,9 @@ def note_orchestrator():
         if any(item.get('session_id') == session_id for item in read_json_lines(path)):
             return 0
         item = {'session_id': session_id, 'started_at': datetime.now(timezone.utc).isoformat(),
-                'compact_window': os.environ.get('CLAUDE_CODE_AUTO_COMPACT_WINDOW')}
+                'compact_window': (os.environ.get('CLAUDE_CODE_AUTO_COMPACT_WINDOW')
+                                   if 'CLAUDE_CODE_AUTO_COMPACT_WINDOW' in os.environ
+                                   else os.environ.get('TOWER_ORCH_CONTEXT_LIMIT'))}
         stream.write(json.dumps(item) + '\n')
     return 0
 
