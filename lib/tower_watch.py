@@ -108,11 +108,9 @@ def observe(project, state):
         card_id = card['id']
         status = card.get('status', '')
         previous = state['cards'].get(card_id)
-        if previous is None and status in ('blocked', 'in-review', 'merged'):
-            state['seen'].add(f'card:{card_id}:{status}')
         if (previous is not None and status != previous
                 and status in ('blocked', 'in-review', 'merged')):
-            record(state, events, status, card_id, previous, f'card:{card_id}:{status}')
+            events.append((status, card_id, previous))
         state['cards'][card_id] = status
         if status in ('in-flight', 'in-review', 'blocked'):
             path = project / '.tower/handoffs' / f'{card_id}-handoff.md'
