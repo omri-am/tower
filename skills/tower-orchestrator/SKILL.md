@@ -115,6 +115,7 @@ that the implementor stopped, leave `in-review` and avoid racing its finalizatio
 During a watch, when a PR merges and its card is not `merged`, `tower-watch` sends the
 merge wake once and reports `wake\t<id>\t<code or pending>`.
 `pending` means a message already waits for the implementor, so wait for finalization.
+A second wake costs one implementor turn. Finalizing the handoff is idempotent.
 On code 0, the wake adapter received the message; wait for the implementor to finalize.
 On code 4, or code 1 after a delivery attempt, the role has a live owner that was not
 woken. Leave the card `in-review` and do not recover. Read the implementor's terminal to
@@ -314,8 +315,8 @@ progress — notifications must stay rare enough to mean something.
 After the rehydration ritual, skip this standing loop if the owner requested a one-shot
 consultation. Otherwise, check whether `runtime_root()/watch/state.json` exists. If it
 is absent, run `tower-watch --until-event --max-polls 1 --interval 0` once from the
-project directory to create the state. It exits 3. Still in this first-run case, check
-each `in-review` card with
+project directory to create the state. It exits 3. At every session start, check each
+`in-review` card with
 `gh pr view <pr> --json state,headRefOid,statusCheckRollup`. For a merged PR whose card is
 not `merged`, first run `tower inbox --role implementor-<id>`. If it lists a message, wait
 for finalization. Otherwise send the merge wake once with
@@ -323,8 +324,8 @@ for finalization. Otherwise send the merge wake once with
 and follow the merge-wake exit rules above. This is the only case where the orchestrator
 sends the wake itself. For an open PR, run the fix-check rule if its head is not reviewed.
 For that open PR, apply the merge gate if checks finished on a reviewed head. The first
-watcher poll is silent only when it creates this state. Seeding before reconciliation
-covers earlier changes, and the normal watcher reports later changes.
+watcher poll is silent only when it creates this state. Reconciliation at every session
+start handles PR events that an earlier session saved but did not act on.
 
 Then start `tower-watch --until-event --max-wait 3600` from the project directory as the
 session's one background command. When it exits 0, act on each tab-separated event line:
@@ -352,8 +353,11 @@ is thinner than 2-3 decision-complete cards per branch. Finalize prompts for
 owner-approved `ready` cards whose dependencies merged. Notify only at HITL gates.
 On exit 3, also run the `tower-whoami` check. Then start the command again.
 On exit 4, another watcher holds the lock: notify the owner once and do not start a second
-watcher. If the host cannot run a background command, use the `loop` skill's old tick to
-check handoffs, blocked cards, inbox, comments and PRs.
+watcher. On exit 1 or 2, read the watcher's stderr and notify the owner once with it.
+If background commands are unavailable or the watcher exits 1 or 2, run
+`tower-watch --until-event --max-polls 1 --interval 0` from the project directory on each
+`loop` skill tick instead of `gh pr view` polling, and follow the event and exit duties
+above until normal watching resumes.
 A `FileChanged` hook on `.tower/handoffs/` (see the tower repo's hooks/README.md)
 makes new handoffs arrive as context between ticks.
 For the `tower-whoami` check, write its output to `.tower/orchestrator` only if it exits 0
