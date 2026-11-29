@@ -100,10 +100,10 @@ def card_fields(path):
 
 
 def status_times(sidecar, relative):
-    output = subprocess.check_output(['git', '-C', str(sidecar), 'log', '--reverse',
+    output = subprocess.check_output(['git', '-C', str(sidecar), 'log', '--follow',
                                       '--format=%x1e%cI', '-p', '--', relative], text=True)
     found = {}
-    for part in output.split('\x1e')[1:]:
+    for part in reversed(output.split('\x1e')[1:]):
         timestamp, _, patch = part.partition('\n')
         for line in patch.splitlines():
             match = STATUS.match(line)
@@ -129,13 +129,19 @@ def claude_branch(path):
 
 
 def claude_sessions(config):
-    by_branch = defaultdict(dict)
+    by_branch = defaultdict(lambda: defaultdict(list))
     by_id = defaultdict(list)
+    branchless = defaultdict(list)
     for path in config.glob('projects/*/*.jsonl'):
         branch = claude_branch(path)
         by_id[path.stem].append(path)
-        if branch is not None:
-            by_branch[branch][path.stem] = by_id[path.stem]
+        if branch is None:
+            branchless[path.stem].append(path)
+        else:
+            by_branch[branch][path.stem].append(path)
+    for sessions in by_branch.values():
+        for session_id, paths in sessions.items():
+            paths.extend(branchless[session_id])
     return by_branch, by_id
 
 

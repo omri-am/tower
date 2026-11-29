@@ -105,6 +105,8 @@ with tempfile.TemporaryDirectory() as temporary:
     status('T005', 'in-flight', '2026-11-20T12:00:00+02:00')
     status('T005', 'in-review', '2026-11-20T13:00:00+02:00')
     status('T005', 'merged', '2026-11-20T14:00:00+02:00')
+    git(sidecar, 'mv', 'tasks/T005-test.md', 'tasks/T005-renamed.md')
+    git(sidecar, 'commit', '-q', '-m', 'rename after dispatch', when='2026-11-20T15:00:00+02:00')
     status('T006', 'in-flight', '2026-11-21T00:00:00+02:00')
     fixes = sidecar / 'reviews' / 'T001'
     fixes.mkdir(parents=True)
@@ -120,6 +122,8 @@ with tempfile.TemporaryDirectory() as temporary:
     claude_call(duplicate, 'call-one', 1, 2, 0, 1, branches['T001'], '2026-11-20T12:00:00Z')
     subagent = duplicate.parent / 'session-one' / 'subagents' / 'agent-1.jsonl'
     claude_call(subagent, 'call-two', 3, 4, 1, 2)
+    claude_call(config / 'projects' / 'three' / 'session-one.jsonl', 'wrong-copy', 99, 0, 0, 1,
+                branches['T003'])
     claude_call(config / 'projects' / 'one' / 'session-two.jsonl', 'call-three', 4, 0, 0, 1,
                 branches['T002'])
     claude_call(config / 'projects' / 'one' / 'session-three.jsonl', 'call-four', 99, 0, 0, 1,
