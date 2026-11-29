@@ -53,7 +53,8 @@ project.
    absent.
    Then run `tower usage --note-orchestrator` from the project directory to locate this
    session's transcript, and continue the ritual if it exits non-zero (nothing was noted).
-1. `.tower/design.md`
+1. `.tower/design.md` — read this file only; search `.tower/design-archive.md` with `grep`
+   when a question needs history.
 2. `.tower/card-sizing.md` — this project's card-size limits (absent means the `PROTOCOL.md`
    defaults apply)
 3. Every card in `.tower/tasks/` with status other than `merged`, plus owner feedback in
@@ -82,8 +83,10 @@ Do not answer questions or take actions before completing the ritual.
 written at PR-open is a draft the implementor finalizes at merge. The exception is a
 `blocked` card's handoff: read that immediately, it is an escalation. For each ingested
 handoff: update `design.md` if decisions made during work
-change it (never silently — note superseded decisions explicitly); for each suggested
-follow-up that is real, create a draft card with `tower new --track <name> "<title>"` (which
+change it (never silently — note superseded decisions explicitly). After editing it, check
+its 40960-byte budget and move older material to `design-archive.md` as `PROTOCOL.md` directs.
+For each suggested follow-up that is real, create a draft card with
+`tower new --track <name> "<title>"` (which
 allocates the next flat `T###`; that counter is yours alone), then fill in its body. Give
 the follow-up the source card's track unless it belongs to another one; omit `--track`
 when no track fits. Curate the handoff's candidate learnings and act on its

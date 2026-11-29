@@ -19,6 +19,8 @@ An orchestrator goes through these, writing only what is NOT already in the file
 1. **Design knowledge.** Decisions made or discussed this session, with rationale, into
    `design.md` — including decisions that were considered and rejected, and open questions
    you were holding in your head. Strike through superseded decisions, never delete them.
+   After editing `design.md`, check its 40960-byte budget and move older material to
+   `design-archive.md` as `PROTOCOL.md` directs.
 2. **Task state.** Cards for follow-up work you know about but never wrote down, even as
    rough drafts. Corrections you meant to send to in-flight cards go under their
    `## Corrections` headings. Card statuses you know to be stale get fixed.

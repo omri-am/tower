@@ -1,5 +1,7 @@
 # Design
 
+> Budget: 40960 bytes; move older material to `design-archive.md` as `PROTOCOL.md` directs.
+
 > Living design doc. Edited only by the orchestrator; reviewed by the owner via git diff.
 
 ## Overview
