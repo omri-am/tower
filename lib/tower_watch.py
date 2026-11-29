@@ -36,6 +36,7 @@ def arguments(argv):
     parser = argparse.ArgumentParser(prog='tower-watch', allow_abbrev=False)
     parser.add_argument('--interval', type=nonnegative, default=120)
     parser.add_argument('--on-merge', default='')
+    parser.add_argument('--no-merge-wake', action='store_true')
     parser.add_argument('--until-event', action='store_true')
     parser.add_argument('--max-wait', type=positive)
     parser.add_argument('--max-polls', type=positive)
@@ -200,6 +201,30 @@ def notify_and_callback(events, args, project):
                                env=environment, check=False)
 
 
+def send_merge_wakes(events, state, project, state_path):
+    wakes = []
+    for kind, card_id, url in events:
+        if kind != 'pr-merged':
+            continue
+        key = f'wake:{card_id}:{url}'
+        if key in state['seen']:
+            continue
+        role = f'implementor-{card_id}'
+        directory = tower_msg.mailbox(role)
+        pending = tower_msg.message_ids(directory, ('queued', 'claimed', 'submitted'))
+        state['seen'].add(key)
+        write_state(state_path, state)
+        if pending:
+            result = 'pending'
+        else:
+            message = f'PR {url} merged. Finalize your handoff per the tower-implementor skill.'
+            result = str(subprocess.run([str(tower_msg.BIN / 'tower-send'), role, message],
+                                        cwd=project, capture_output=True, text=True,
+                                        check=False).returncode)
+        wakes.append(('wake', card_id, result))
+    return wakes
+
+
 def watch(args):
     project = project_dir()
     watch_dir = tower_msg.runtime_root() / 'watch'
@@ -218,6 +243,8 @@ def watch(args):
         while True:
             before = json.dumps(dict(state, seen=sorted(state['seen'])), sort_keys=True)
             events = observe(project, state)
+            if not first and not args.no_merge_wake:
+                events.extend(send_merge_wakes(events, state, project, path))
             polls += 1
             after = json.dumps(dict(state, seen=sorted(state['seen'])), sort_keys=True)
             if first or events or before != after:

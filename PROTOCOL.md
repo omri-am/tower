@@ -195,9 +195,11 @@ notification channel. A harness that limits background commands runs the watch w
 flipping first offers a draft up as the deliverable. The degraded case is unchanged — a
 `--headless` implementor exits when its turn ends and cannot be woken, and an owner may
 close the window early; in both, the draft plus the PR's final diff are what remains, and
-`tower-watch` reports the merge without changing card status. If the implementor session
-is gone, the orchestrator reconstructs and finalizes the handoff from the draft, merged
-diff and review threads before setting `merged`. It must not race a live implementor's
+`tower-watch` reports the merge, sends the merge wake once, and reports the send exit code
+without changing card status. The orchestrator acts on the reported result and sends no
+second wake. If the implementor session is gone, the orchestrator reconstructs and
+finalizes the handoff from the draft, merged diff and review threads before setting
+`merged`. It must not race a live implementor's
 finalization; when session liveness is uncertain, leave the card `in-review`.
 
 The orchestrator ingests a handoff only once its card's PR is `merged` — except blocked
@@ -385,10 +387,10 @@ a vendor feature. Three substitutions apply: instead of SendMessage, mid-flight 
 are written into the in-flight card under a `## Corrections` heading (implementors re-read
 it) and the owner is notified via `tower-notify`; instead of a background loop or file
 watcher, the orchestrator processes handoffs when the owner says a PR merged (or the owner
-runs `tower-watch`, which polls the in-review cards' PRs and notifies on merge and on
-blocked cards without changing their status), and always runs the rehydration ritual at
-session start. Recover a stopped implementor's final handoff before marking its card
-merged; escalations from implementors arrive as
+runs `tower-watch`, which polls the in-review cards' PRs, reports each merge, sends its
+merge wake once, and reports the send exit code without changing card status), and always
+runs the rehydration ritual at session start. Recover a stopped implementor's final handoff
+before marking its card merged; escalations from implementors arrive as
 `blocked` cards and handoff files rather than live messages, so check for `status: blocked`
 during every ingest pass. `tower-init` copies this file into `.tower/PROTOCOL.md` so the
 project is self-contained. Skill names differ by install route: a plugin install namespaces
