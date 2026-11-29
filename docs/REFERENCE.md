@@ -22,7 +22,7 @@ Existing hyphenated names remain supported. Bootstrap once after upgrading to li
 | `tower-card [id...] [--plain] [--track <name>\|-]` | you, orchestrator | Renders a card in full, or a board that can show or filter by track |
 | `tower-learnings --for\|--check\|--scopes` | orchestrator | Selects, audits, or lists scoped learnings |
 | `tower-pr-wait [id] [--interval <seconds>] [--max-wait <seconds>]` | implementor | Blocks until the PR leaves OPEN; prints `MERGED <pr>` or `CLOSED <pr>`; at the `--max-wait` limit, prints `OPEN <pr>` and exits 3 |
-| `tower-watch [--interval s] [--until-event] [--max-wait s] [--max-polls n] [--on-merge '<cmd>']` | orchestrator | Reports new card, handoff, comment, mailbox and PR events; can exit on the first poll with events |
+| `tower-watch [--interval s] [--until-event] [--max-wait s] [--max-polls n] [--on-merge '<cmd>'] [--no-merge-wake]` | orchestrator | Reports new card, handoff, comment, mailbox and PR events; can exit on the first poll with events |
 | `tower-handoffs` | orchestrator | Lists finalized handoffs whose content has not been ingested |
 | `tower-tracks` | orchestrator | Checks the track charters and every card's track, and prints card counts per track by status |
 | `tower usage [--since YYYY-MM-DD] [--until YYYY-MM-DD]` | you, orchestrator | Reports card and orchestrator session tokens, time, and coordination share |
@@ -130,6 +130,9 @@ as detail. Pending handoff hashes, new files under `.tower/comments/` and new qu
 submitted orchestrator messages produce `handoff`, `comment` and `message`. For in-review
 cards with a PR, the watcher also reports `pr-head`, `pr-checks-passed`,
 `pr-checks-failed`, `pr-merged`, `pr-closed` and `pr-activity`.
+For a `pr-merged` event, the watcher sends the implementor one merge wake and reports
+`wake\t<id>\t<exit code>`. A pending message produces `wake\t<id>\tpending` without a
+new send. `--no-merge-wake` disables the send and the `wake` event.
 
 The first poll creates a baseline without printing events. Later polls save seen event
 keys and card statuses in `runtime_root()/watch/state.json`, so a restart does not repeat

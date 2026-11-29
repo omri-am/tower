@@ -103,9 +103,15 @@ assert_empty 'gh failure emits no PR event' "$WATCH_OUT"
 assert_eq 'gh failure has one diagnostic' "$WATCH_ERR" 'tower-watch: gh failed; PR events skipped this poll'
 rm "$GH_FAIL"
 run_watch --until-event --interval 0 --max-polls 1
-assert_eq 'recovery preserves old PR state' "$WATCH_OUT" $'pr-head\tT001\tccccccc\npr-checks-passed\tT001\tccccccc\npr-merged\tT001\thttps://github.com/example/repo/pull/42'
+assert_eq 'recovery reports merge and wake result' "$WATCH_OUT" $'pr-head\tT001\tccccccc\npr-checks-passed\tT001\tccccccc\npr-merged\tT001\thttps://github.com/example/repo/pull/42\nwake\tT001\t3'
+WAKE_DIR="$PROJECT/.git/tower/root/mailbox/implementor-T001"
+assert_eq 'merge stores one wake' "$(find "$WAKE_DIR/queued" -type f | wc -l | tr -d ' ')" 1
+assert_eq 'merge stores exact wake text' "$(tail -n 1 "$WAKE_DIR"/queued/*)" 'PR https://github.com/example/repo/pull/42 merged. Finalize your handoff per the tower-implementor skill.'
+assert_true 'merge wake key persists' grep -Fq 'wake:T001:https://github.com/example/repo/pull/42' "$PROJECT/.git/tower/root/watch/state.json"
 run_watch --until-event --interval 0 --max-polls 1
 assert_status 'merged PR does not repeat' "$WATCH_STATUS" 3
+assert_empty 'restart prints no wake' "$WATCH_OUT"
+assert_eq 'restart stores no second wake' "$(find "$WAKE_DIR/queued" -type f | wc -l | tr -d ' ')" 1
 
 new_card "$PROJECT" T002
 sed -i.bak -e 's/status: ready/status: in-review/' -e 's/pr: ""/pr: "https:\/\/github.com\/example\/repo\/pull\/43"/' "$PROJECT/.tower/tasks/T002-test.md"
@@ -210,11 +216,68 @@ chmod +x "$TMP/fakebin/notify"
 export TOWER_NOTIFY_COMMAND="$TMP/fakebin/notify" NOTIFY_CALLS="$TMP/notify.calls"
 BEFORE="$(git -C "$PROJECT/.tower" rev-parse HEAD)"
 run_watch --interval 0 --max-polls 1 --on-merge 'printf "%s %s" "$TOWER_TASK" "$TOWER_PR" > callback.txt'
-assert_eq 'loop mode reports merge' "$WATCH_OUT" $'pr-merged\tT002\thttps://github.com/example/repo/pull/43'
+assert_eq 'loop mode reports merge and wake' "$WATCH_OUT" $'pr-merged\tT002\thttps://github.com/example/repo/pull/43\nwake\tT002\t3'
 assert_eq 'merge callback receives task and PR' "$(cat "$PROJECT/callback.txt")" 'T002 https://github.com/example/repo/pull/43'
 assert_true 'loop mode notifies merge' test -s "$NOTIFY_CALLS"
 assert_eq 'watcher leaves card unchanged' "$(card_field "$PROJECT" T002 status)" in-review
 assert_eq 'watcher never commits' "$(git -C "$PROJECT/.tower" rev-parse HEAD)" "$BEFORE"
+
+new_card "$PROJECT" T006
+sed -i.bak -e 's/status: ready/status: in-review/' -e 's/pr: ""/pr: "https:\/\/github.com\/example\/repo\/pull\/43"/' "$PROJECT/.tower/tasks/T006-test.md"
+rm "$PROJECT/.tower/tasks/T006-test.md.bak"
+sed -i.bak 's/"state": "MERGED"/"state": "OPEN"/' "$GH_VIEW_REPLY"
+rm "$GH_VIEW_REPLY.bak"
+run_watch --until-event --interval 0 --max-polls 1
+sed -i.bak 's/"state": "OPEN"/"state": "MERGED"/' "$GH_VIEW_REPLY"
+rm "$GH_VIEW_REPLY.bak"
+run_watch --until-event --interval 0 --max-polls 1 --no-merge-wake
+assert_eq 'opt out reports merge without wake' "$WATCH_OUT" $'pr-merged\tT006\thttps://github.com/example/repo/pull/43'
+assert_false 'opt out stores no wake' test -d "$PROJECT/.git/tower/root/mailbox/implementor-T006"
+
+new_card "$PROJECT" T007
+sed -i.bak -e 's/status: ready/status: merged/' -e 's/pr: ""/pr: "https:\/\/github.com\/example\/repo\/pull\/43"/' "$PROJECT/.tower/tasks/T007-test.md"
+rm "$PROJECT/.tower/tasks/T007-test.md.bak"
+run_watch --until-event --interval 0 --max-polls 1
+assert_false 'merged card gets no wake' test -d "$PROJECT/.git/tower/root/mailbox/implementor-T007"
+
+new_card "$PROJECT" T008
+sed -i.bak -e 's/status: ready/status: in-review/' -e 's/pr: ""/pr: "https:\/\/github.com\/example\/repo\/pull\/43"/' "$PROJECT/.tower/tasks/T008-test.md"
+rm "$PROJECT/.tower/tasks/T008-test.md.bak"
+sed -i.bak 's/"state": "MERGED"/"state": "OPEN"/' "$GH_VIEW_REPLY"
+rm "$GH_VIEW_REPLY.bak"
+run_watch --until-event --interval 0 --max-polls 1
+(cd "$PROJECT" && "$ROOT/bin/tower-send" implementor-T008 'already pending') > "$TMP/send.out" 2> "$TMP/send.err"
+assert_status 'pending setup stores message' "$?" 3
+sed -i.bak 's/"state": "OPEN"/"state": "MERGED"/' "$GH_VIEW_REPLY"
+rm "$GH_VIEW_REPLY.bak"
+run_watch --until-event --interval 0 --max-polls 1
+assert_eq 'pending message suppresses wake' "$WATCH_OUT" $'pr-merged\tT008\thttps://github.com/example/repo/pull/43\nwake\tT008\tpending'
+assert_eq 'pending role keeps one message' "$(find "$PROJECT/.git/tower/root/mailbox/implementor-T008/queued" -type f | wc -l | tr -d ' ')" 1
+assert_true 'pending wake key persists' grep -Fq 'wake:T008:https://github.com/example/repo/pull/43' "$PROJECT/.git/tower/root/watch/state.json"
+
+for state in claimed submitted; do
+  case "$state" in
+    claimed) card_id=T009 ;;
+    submitted) card_id=T010 ;;
+  esac
+  new_card "$PROJECT" "$card_id"
+  card="$PROJECT/.tower/tasks/$card_id-test.md"
+  sed -i.bak -e 's/status: ready/status: in-review/' -e 's/pr: ""/pr: "https:\/\/github.com\/example\/repo\/pull\/43"/' "$card"
+  rm "$card.bak"
+  sed -i.bak 's/"state": "MERGED"/"state": "OPEN"/' "$GH_VIEW_REPLY"
+  rm "$GH_VIEW_REPLY.bak"
+  run_watch --until-event --interval 0 --max-polls 1
+  (cd "$PROJECT" && "$ROOT/bin/tower-send" "implementor-$card_id" 'already pending') > "$TMP/send.out" 2> "$TMP/send.err"
+  assert_status "$state setup stores message" "$?" 3
+  role_dir="$PROJECT/.git/tower/root/mailbox/implementor-$card_id"
+  mv "$role_dir"/queued/* "$role_dir/$state/"
+  sed -i.bak 's/"state": "OPEN"/"state": "MERGED"/' "$GH_VIEW_REPLY"
+  rm "$GH_VIEW_REPLY.bak"
+  run_watch --until-event --interval 0 --max-polls 1
+  assert_eq "$state message suppresses wake" "$WATCH_OUT" "$(printf 'pr-merged\t%s\thttps://github.com/example/repo/pull/43\nwake\t%s\tpending' "$card_id" "$card_id")"
+  assert_eq "$state role keeps one message" "$(find "$role_dir/$state" -type f | wc -l | tr -d ' ')" 1
+done
+
 new_card "$PROJECT" T003
 run_watch --until-event --interval 0 --max-polls 1
 sed -i.bak 's/status: ready/status: blocked/' "$PROJECT/.tower/tasks/T003-test.md"
