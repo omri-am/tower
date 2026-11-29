@@ -55,7 +55,8 @@ def section_assignments(config, group, name):
     for line in lines[start:]:
         if line.startswith("["):
             break
-        if "=" in line and not line.lstrip().startswith("#"):
+        if ("=" in line and not line.lstrip().startswith("#") and
+                not re.match(r"\s*enabled\s*=", line)):
             assignments.append(line.strip())
     return assignments
 

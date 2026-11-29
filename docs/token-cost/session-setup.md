@@ -92,18 +92,20 @@ The tower token-cost spec of 2026-11-26 cites 60K to
 92K for fresh real sessions. These probes send only `Reply with OK.` and exclude
 the tower dispatch prompt and any work. Their repeated full calls were 41,692
 and 43,202 for the Claude implementor, below that range. The first diagnostic
-full call was 176,138 input tokens and cost $0.2500745. It was an outlier;
-the available usage record does not identify its extra part. The current
-single-removal runs show 3.8K to 17.0K differences for skills, MCP and user
-settings, but cannot explain that 134K gap by themselves. The older range also
-covers different dates, session versions, prompts, and real work.
+full call was 176,138 input tokens and cost $0.2500745. It exceeds the spec's
+range by 84K to 116K. An exact command repeat with the same session name used
+41,834 tokens in one turn. The first call's raw per-part record was not kept,
+so the measured MCP, skills, and user-settings differences cannot explain its
+134,446-token excess over the script's full run. That excess remains in the
+unmeasured "other" bucket; assigning it to a specific plugin or hook would be
+unsupported. The older range covers different dates, prompts, and real work.
 
-The Claude CLI reported $1.717324 for all completed calls in this card,
-including the first diagnostic and one repeated full call. Codex reported tokens
+The Claude CLI reported $1.832241 for all completed calls in this card,
+including the first diagnostic and two repeated full calls. Codex reported tokens
 but no USD cost. Its 12 completed diagnostic and measurement calls used 360,564
 input and 238 output tokens. At the [GPT-6.2 Sol standard API rate](https://developers.openai.com/api/docs/pricing),
 that is below $0.73; actual Codex account billing is unavailable. The measured
-plus estimated total is below $2.45, within the $10 limit.
+plus estimated total is below $2.57, within the $10 limit.
 
 ## Proposal for implementor dispatch
 
