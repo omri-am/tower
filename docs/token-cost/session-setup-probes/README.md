@@ -13,6 +13,8 @@ printing their names or values. It changes no configuration file. Codex writes i
 normal rollout under its session directory. The script reads the first `token_count`
 event from that rollout.
 
-The run reserves $2 of the $10 limit for Codex, whose CLI does not report USD cost.
-Pass `--prior-spend-usd` to include earlier Claude probes in the $8 Claude cap.
-Each Claude call also has `--max-budget-usd` at most $1.20.
+Codex does not report USD cost. The script bounds its observed usage with the
+highest published GPT-6.2 Sol rate and a 10% regional uplift. It stops if the
+model changes or the observed bound reaches $10. It cannot cap a Codex call
+before that call completes. Pass `--prior-spend-usd` to include earlier Claude
+probes in the limit. Each Claude call has `--max-budget-usd` at most $1.20.

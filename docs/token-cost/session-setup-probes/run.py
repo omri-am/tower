@@ -103,7 +103,7 @@ def codex_first_call(thread_id):
             if record.get("type") == "event_msg" and payload.get("type") == "token_count":
                 usage = payload.get("info", {}).get("last_token_usage")
                 if usage:
-                    return usage["input_tokens"], model
+                    return usage["input_tokens"], usage["output_tokens"], model
     raise RuntimeError("Codex rollout has no first token_count usage")
 
 
@@ -122,8 +122,8 @@ def run_codex(root, state_dir, config, variant):
     completed = [event for event in events if event.get("type") == "turn.completed"]
     if not completed:
         raise RuntimeError("Codex " + variant + " did not complete")
-    tokens, model = codex_first_call(starts[0]["thread_id"])
-    return {"input": tokens, "model": model}
+    tokens, output, model = codex_first_call(starts[0]["thread_id"])
+    return {"input": tokens, "output": output, "model": model}
 
 
 def run_claude(root, main, sidecar, kind, variant, budget):
@@ -162,6 +162,8 @@ def main():
     parser.add_argument("--variant")
     parser.add_argument("--prior-spend-usd", type=float, default=0)
     args = parser.parse_args()
+    if not 0 <= args.prior_spend_usd < 10:
+        parser.error("--prior-spend-usd must be at least 0 and below 10")
     if args.variant:
         if args.case == "all":
             parser.error("--variant requires --case")
@@ -175,6 +177,7 @@ def main():
     config = Path.home() / ".codex" / "config.toml"
     cases = ["codex-implementor", "claude-implementor", "claude-orchestrator"] if args.case == "all" else [args.case]
     spent = args.prior_spend_usd
+    codex_upper_bound = 0.0
     for kind in cases:
         variants = CODEX_VARIANTS if kind == "codex-implementor" else CLAUDE_VARIANTS
         for variant in variants:
@@ -182,14 +185,21 @@ def main():
                 continue
             if kind == "codex-implementor":
                 row = run_codex(root, state_dir, config, variant)
+                if row["model"] != "gpt-6.2-sol":
+                    raise RuntimeError("Codex model changed; update the published-price bound")
+                # Highest published GPT-6.2 Sol rate, plus 10% regional uplift.
+                codex_upper_bound += 1.1 * (row["input"] * 12 + row["output"] * 60) / 1_000_000
+                if spent + codex_upper_bound >= 10:
+                    raise RuntimeError("Published-price measurement bound reached $10")
             else:
-                remaining = 8.0 - spent  # Reserve at least $2 for unpriced Codex usage.
+                remaining = 10.0 - spent - codex_upper_bound
                 if remaining <= 0:
                     raise RuntimeError("Claude measurement budget exhausted")
                 row = run_claude(root, main_checkout, sidecar, kind, variant, min(1.2, remaining))
                 spent += row["cost_usd"]
             print(json.dumps({"kind": kind, "variant": variant, **row}), flush=True)
-    print(json.dumps({"claude_spend_usd_including_prior": round(spent, 6)}))
+    print(json.dumps({"claude_spend_usd_including_prior": round(spent, 6),
+                      "codex_published_price_upper_usd": round(codex_upper_bound, 6)}))
 
 
 if __name__ == "__main__":

@@ -96,16 +96,17 @@ full call was 176,138 input tokens and cost $0.2500745. It exceeds the spec's
 range by 84K to 116K. An exact command repeat with the same session name used
 41,834 tokens in one turn. The first call's raw per-part record was not kept,
 so the measured MCP, skills, and user-settings differences cannot explain its
-134,446-token excess over the script's full run. That excess remains in the
-unmeasured "other" bucket; assigning it to a specific plugin or hook would be
-unsupported. The older range covers different dates, prompts, and real work.
+134,446-token excess over the script's full run. The excess is unexplained;
+assigning it to a specific plugin or hook would be unsupported. The older
+range covers different dates, prompts, and real work.
 
 The Claude CLI reported $1.832241 for all completed calls in this card,
 including the first diagnostic and two repeated full calls. Codex reported tokens
 but no USD cost. Its 12 completed diagnostic and measurement calls used 360,564
-input and 238 output tokens. At the [GPT-6.2 Sol standard API rate](https://developers.openai.com/api/docs/pricing),
-that is below $0.73; actual Codex account billing is unavailable. The measured
-plus estimated total is below $2.57, within the $10 limit.
+input and 238 output tokens. At the [highest published GPT-6.2 Sol rate](https://developers.openai.com/api/docs/pricing),
+including a 10% regional uplift, those tokens cost at most $4.7752. Claude's
+reported cost plus that upper estimate is $6.6074, below the $10 limit. Codex
+does not report actual USD billing, so the exact total is unverified.
 
 ## Proposal for implementor dispatch
 
