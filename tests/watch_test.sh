@@ -314,7 +314,7 @@ assert_status 'missing handoff does not stop independent events' "$WATCH_STATUS"
 assert_eq 'missing handoff leaves card and comment visible' "$WATCH_OUT" $'merged\tT005\tready\ncomment\tT005\t.tower/comments/T005/review.md'
 assert_true 'missing handoff diagnostic stays visible' grep -q 'T005 is merged but has no non-empty handoff' "$TMP/watch.err"
 
-python3 - "$ROOT/lib" "$TMP" <<'PY'
+python3 -B - "$ROOT/lib" "$TMP" <<'PY'
 import sys
 from pathlib import Path
 from unittest.mock import patch
