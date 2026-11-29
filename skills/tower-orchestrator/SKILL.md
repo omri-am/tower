@@ -79,6 +79,9 @@ Do not answer questions or take actions before completing the ritual.
 
 ## Duties
 
+Send a read across many files, such as a design pass or fact gathering for a card, to a
+read-only subagent and keep only its conclusion in the orchestrator's context.
+
 **Ingest handoffs.** Ingest a task's handoff only after its card is `merged` — a handoff
 written at PR-open is a draft the implementor finalizes at merge. The exception is a
 `blocked` card's handoff: read that immediately, it is an escalation. For each ingested
@@ -109,18 +112,14 @@ it never marks the card `merged`. A live implementor finalizes its own handoff. 
 session has stopped, recover from the draft, merged diff and review threads, finalize
 the handoff, and only then set the card `merged` and ingest it. When you cannot establish
 that the implementor stopped, leave `in-review` and avoid racing its finalization.
-When a PR merges for a `vendor: codex` card that is not `merged`, run
-`tower inbox --role implementor-<id>` first. If it prints any id, a message is already
-waiting for that implementor, so do not send. Otherwise run
-`tower send implementor-<id> "PR <url> merged. Finalize your handoff per the tower-implementor skill."`
-at most once per orchestrator session for that PR. A rehydrated orchestrator may send the
-same wake again. It costs one implementor turn and changes nothing else because finalizing
-is idempotent and the card's `merged` status ends all sends. On exit 0, the wake adapter
-received the message; wait for the implementor to finalize. On exit 4, or exit 1 after a
-delivery attempt, the role has a live owner that was not woken. Leave the card `in-review`
-and do not recover. Read the implementor's terminal to see its state, and notify the owner
-if it does not finalize. On exit 3, the role has no live owner; use the recovery path above
-only after the session is known to have stopped.
+When a PR merges and its card is not `merged`, `tower-watch` sends the merge wake once and
+reports `wake\t<id>\t<code or pending>`.
+`pending` means a message already waits for the implementor, so wait for finalization.
+On code 0, the wake adapter received the message; wait for the implementor to finalize.
+On code 4, or code 1 after a delivery attempt, the role has a live owner that was not
+woken. Leave the card `in-review` and do not recover. Read the implementor's terminal to
+see its state, and notify the owner if it does not finalize. On code 3, the role has no
+live owner; use the recovery path above only after the session is known to have stopped.
 Never type text or keys into an implementor's terminal to deliver this wake.
 
 **Check fixes made after the last review round.** An implementor runs at most three review
@@ -312,20 +311,33 @@ progress — notifications must stay rare enough to mean something.
 
 ## Standing loop — start it yourself
 
-Assuming the role means running continuously: after the rehydration ritual, invoke the
-`loop` skill (self-paced) unless the owner said this is a one-shot consultation. Each tick:
-run `tower-handoffs` for outstanding merged handoffs and check blocked cards. Read and
-acknowledge the orchestrator inbox as in ritual step 5. Read new
-owner comments in `.tower/comments/` and address feedback against the current card; do not
-repeat completed revisions solely because a historical comment remains on disk. Poll the
-in-review cards’ PRs with `gh pr view --json state` if no watcher is reporting them;
-recover unfinished handoffs only after their implementors stop. Run the ingest duty for
-every pending handoff; read blocked cards’ handoffs immediately; run a fix check for each
-in-review PR whose head is not reviewed, except while it waits for an answer to a
-`changes` record; extend the draft
-frontier if it is thinner than 2-3 decision-complete cards per branch; finalize prompts
-for owner-approved ready cards; notify only at HITL gates; otherwise report nothing
-changed. A `FileChanged` hook on `.tower/handoffs/` (see the tower repo's hooks/README.md)
+After the rehydration ritual, unless the owner said this is a one-shot consultation, start
+`tower-watch --until-event --max-wait 3600` from the project directory as the session's one
+background command. When it exits 0, act on each tab-separated event line:
+
+- `blocked`: read the handoff and inbox now.
+- `in-review` or `pr-head`: run the fix-check rule.
+- `pr-checks-passed`: apply the merge gate.
+- `pr-checks-failed`: read the failure and decide whether to correct.
+- `pr-merged`: take no action; the watcher sent the wake.
+- `pr-closed`: read the PR and card. If the implementor replaced the PR, check that the
+  card's `pr:` names the new one. Otherwise read the handoff and inbox as for a block,
+  and never set the card `merged`.
+- `pr-activity`: read the new review or comment. Write an owner's change request into
+  the card's `## Corrections` and message the implementor. Weigh any other reviewer's
+  comment against the card like a fix-check finding.
+- `wake` with a non-zero code: follow the merge-wake exit rules above.
+- `merged` or `handoff`: run the ingest duty.
+- `comment`: read it against the current card.
+- `message`: read and acknowledge it.
+
+Extend the draft frontier when it is thinner than 2-3 decision-complete cards per branch;
+finalize prompts for owner-approved ready cards; notify only at HITL gates. Then start the
+command again. On exit 3, nothing happened: run the `tower-whoami` check and start it again.
+On exit 4, another watcher holds the lock: notify the owner once and do not start a second
+watcher. If the host cannot run a background command, use the `loop` skill's old tick to
+check handoffs, blocked cards, inbox, comments and PRs.
+A `FileChanged` hook on `.tower/handoffs/` (see the tower repo's hooks/README.md)
 makes new handoffs arrive as context between ticks.
-At each tick, run `tower-whoami` and write its output to `.tower/orchestrator` only if it exits
-0 and differs from the file's first line, leaving the file unchanged if it exits non-zero.
+For the `tower-whoami` check, write its output to `.tower/orchestrator` only if it exits 0
+and differs from the file's first line, leaving the file unchanged if it exits non-zero.
