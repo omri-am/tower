@@ -11,6 +11,7 @@ new_project "$PROJECT"
 new_card "$PROJECT" T001
 sed -i.bak 's/status: ready/status: in-flight/' "$PROJECT/.tower/tasks/T001-test.md"
 rm "$PROJECT/.tower/tasks/T001-test.md.bak"
+printf 'initial draft\n' > "$PROJECT/.tower/handoffs/T001-handoff.md"
 mkdir "$TMP/fakebin"
 cat > "$TMP/fakebin/gh" <<'GH'
 #!/usr/bin/env bash
@@ -31,6 +32,12 @@ run_watch() {
 run_watch --until-event --interval 0 --max-polls 1
 assert_status 'first poll has no event' "$WATCH_STATUS" 3
 assert_empty 'first poll prints nothing' "$WATCH_OUT"
+INITIAL_HASH="$(git hash-object "$PROJECT/.tower/handoffs/T001-handoff.md")"
+assert_true 'first poll seeds draft handoff hash' grep -Fq "draft-handoff:T001:$INITIAL_HASH" "$PROJECT/.git/tower/root/watch/state.json"
+printf 'in-flight draft\n' > "$PROJECT/.tower/handoffs/T001-handoff.md"
+DRAFT_HASH="$(git hash-object "$PROJECT/.tower/handoffs/T001-handoff.md")"
+run_watch --until-event --interval 0 --max-polls 1
+assert_eq 'in-flight handoff change wakes watcher' "$WATCH_OUT" "$(printf 'draft-handoff\tT001\t%s' "${DRAFT_HASH:0:7}")"
 sed -i.bak 's/status: in-flight/status: blocked/' "$PROJECT/.tower/tasks/T001-test.md"
 rm "$PROJECT/.tower/tasks/T001-test.md.bak"
 run_watch --until-event --interval 0 --max-polls 1
@@ -39,7 +46,7 @@ assert_eq 'blocked event names prior status' "$WATCH_OUT" $'blocked\tT001\tin-fl
 run_watch --until-event --interval 0 --max-polls 1
 assert_status 'restart has no duplicate' "$WATCH_STATUS" 3
 assert_empty 'restart prints nothing' "$WATCH_OUT"
-assert_eq 'one gh list per poll' "$(wc -l < "$GH_CALLS" | tr -d ' ')" 3
+assert_eq 'one gh list per poll' "$(wc -l < "$GH_CALLS" | tr -d ' ')" 4
 
 export GH_FAIL="$TMP/gh.fail"
 cat > "$TMP/fakebin/gh" <<'GH'
@@ -112,6 +119,19 @@ run_watch --until-event --interval 0 --max-polls 1
 assert_status 'merged PR does not repeat' "$WATCH_STATUS" 3
 assert_empty 'restart prints no wake' "$WATCH_OUT"
 assert_eq 'restart stores no second wake' "$(find "$WAKE_DIR/queued" -type f | wc -l | tr -d ' ')" 1
+
+printf 'fix-1 answer\n' > "$PROJECT/.tower/handoffs/T001-handoff.md"
+DRAFT_HASH="$(git hash-object "$PROJECT/.tower/handoffs/T001-handoff.md")"
+run_watch --until-event --interval 0 --max-polls 1
+assert_eq 'changed in-review handoff wakes watcher' "$WATCH_OUT" "$(printf 'draft-handoff\tT001\t%s' "${DRAFT_HASH:0:7}")"
+assert_true 'draft handoff key persists' grep -Fq "draft-handoff:T001:$DRAFT_HASH" "$PROJECT/.git/tower/root/watch/state.json"
+run_watch --until-event --interval 0 --max-polls 1
+assert_status 'draft handoff does not repeat after restart' "$WATCH_STATUS" 3
+assert_empty 'draft handoff restart prints nothing' "$WATCH_OUT"
+printf 'fix-2 answer\n' > "$PROJECT/.tower/handoffs/T001-handoff.md"
+DRAFT_HASH="$(git hash-object "$PROJECT/.tower/handoffs/T001-handoff.md")"
+run_watch --until-event --interval 0 --max-polls 1
+assert_eq 'second in-review handoff change wakes watcher' "$WATCH_OUT" "$(printf 'draft-handoff\tT001\t%s' "${DRAFT_HASH:0:7}")"
 
 new_card "$PROJECT" T002
 sed -i.bak -e 's/status: ready/status: in-review/' -e 's/pr: ""/pr: "https:\/\/github.com\/example\/repo\/pull\/43"/' "$PROJECT/.tower/tasks/T002-test.md"
@@ -287,6 +307,10 @@ assert_eq 'loop mode reports blocked status' "$WATCH_OUT" $'blocked\tT003\tready
 assert_true 'loop mode notifies blocked status' grep -q 'task blocked' "$NOTIFY_CALLS"
 run_watch --until-event --interval 0 --max-polls 1
 assert_status 'loop event is durable' "$WATCH_STATUS" 3
+printf 'blocked draft\n' > "$PROJECT/.tower/handoffs/T003-handoff.md"
+DRAFT_HASH="$(git hash-object "$PROJECT/.tower/handoffs/T003-handoff.md")"
+run_watch --until-event --interval 0 --max-polls 1
+assert_eq 'blocked handoff change wakes watcher' "$WATCH_OUT" "$(printf 'draft-handoff\tT003\t%s' "${DRAFT_HASH:0:7}")"
 run_watch --until-event --interval 5 --max-wait 1
 assert_status 'max wait exits with no event' "$WATCH_STATUS" 3
 run_watch --interval -1
