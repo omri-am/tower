@@ -25,6 +25,7 @@ Existing hyphenated names remain supported. Bootstrap once after upgrading to li
 | `tower-watch` | you, optionally | Reports PR merges without finalizing cards |
 | `tower-handoffs` | orchestrator | Lists finalized handoffs whose content has not been ingested |
 | `tower-tracks` | orchestrator | Checks the track charters and every card's track, and prints card counts per track by status |
+| `tower usage [--since YYYY-MM-DD] [--until YYYY-MM-DD]` | you, orchestrator | Reports card and orchestrator session tokens, time, and coordination share |
 | `tower-doctor [--from <dir>] [--codex-sandbox <profile>]` | you, orchestrator | Diagnoses local recovery issues and prints next steps without changing state |
 | `tower-locate [--from\|--task]` | tooling | Resolves the project directory |
 | `tower-session-name --orch\|--task <id>` | tooling | Prints the session name a role answers to |
@@ -359,6 +360,26 @@ still has the `-` line.
 
 A usage error prints `usage: tower-tracks (no arguments)` to stderr and exits 1. When
 `tower-locate` cannot resolve the project, the command exits with its status.
+
+## `tower usage`
+
+`tower usage [--since YYYY-MM-DD] [--until YYYY-MM-DD]` (also `tower-usage`) reads
+agent transcripts and the sidecar's status commits. It writes no file. `--since` includes
+the local date and `--until` excludes it. A card uses its dispatch date; an orchestrator
+session uses its noted start date.
+
+stdout has tab-separated lines without a header. `card` lines give the card ID, vendor,
+model, status, session and call counts, uncached input, cache read, cache write, output,
+median context, hours from dispatch to review and merge, correction count, and fix file
+count. A card with Claude and Codex sessions has vendor `mixed`. `orchestrator` lines give
+the session ID, start time, compact window, call and token counts, and median context.
+`vendor` lines give each single vendor's merged card count and the average input,
+corrections, and fix files per merged card. The `total` line gives orchestrator input,
+card input, and the orchestrator's share of both as a percent. Unknown values print `-`.
+
+`tower usage --note-orchestrator` records the current Claude session once. It reads the
+session registry selected by `CLAUDE_PID` and appends to the project's runtime usage log.
+It exits 1 when no registry is available. Report usage errors exit 2; read errors exit 1.
 
 ## Core ideas
 

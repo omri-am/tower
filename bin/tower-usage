@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+set -euo pipefail
+LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)"
+exec python3 - "$LIB_DIR" "$@" <<'PY'
+import sys
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, sys.argv[1])
+import tower_usage
+
+sys.exit(tower_usage.main(sys.argv[2:]))
+PY
