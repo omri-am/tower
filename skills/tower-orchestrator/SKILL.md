@@ -112,8 +112,8 @@ it never marks the card `merged`. A live implementor finalizes its own handoff. 
 session has stopped, recover from the draft, merged diff and review threads, finalize
 the handoff, and only then set the card `merged` and ingest it. When you cannot establish
 that the implementor stopped, leave `in-review` and avoid racing its finalization.
-When a PR merges and its card is not `merged`, `tower-watch` sends the merge wake once and
-reports `wake\t<id>\t<code or pending>`.
+During a watch, when a PR merges and its card is not `merged`, `tower-watch` sends the
+merge wake once and reports `wake\t<id>\t<code or pending>`.
 `pending` means a message already waits for the implementor, so wait for finalization.
 On code 0, the wake adapter received the message; wait for the implementor to finalize.
 On code 4, or code 1 after a delivery attempt, the role has a live owner that was not
@@ -311,9 +311,19 @@ progress — notifications must stay rare enough to mean something.
 
 ## Standing loop — start it yourself
 
-After the rehydration ritual, unless the owner said this is a one-shot consultation, start
-`tower-watch --until-event --max-wait 3600` from the project directory as the session's one
-background command. When it exits 0, act on each tab-separated event line:
+Unless the owner said this is a one-shot consultation, check each `in-review` card once
+after the rehydration ritual and before this session's first watcher start. Read its PR
+state and head with
+`gh pr view <pr> --json state,headRefOid`. For a merged PR whose card is not `merged`,
+first run `tower inbox --role implementor-<id>`. If it lists a message, wait for
+finalization. Otherwise send the merge wake once with
+`tower send implementor-<id> "PR <url> merged. Finalize your handoff per the tower-implementor skill."`
+and follow the merge-wake exit rules above. This is the only case where the orchestrator
+sends the wake itself. Run the fix-check rule for an open PR whose head is not reviewed.
+The watcher reports nothing on its first poll when it creates the project's state.
+
+Then start `tower-watch --until-event --max-wait 3600` from the project directory as the
+session's one background command. When it exits 0, act on each tab-separated event line:
 
 - `blocked`: read the handoff and inbox now.
 - `in-review` or `pr-head`: run the fix-check rule.
@@ -333,7 +343,10 @@ background command. When it exits 0, act on each tab-separated event line:
 
 Extend the draft frontier when it is thinner than 2-3 decision-complete cards per branch;
 finalize prompts for owner-approved ready cards; notify only at HITL gates. Then start the
-command again. On exit 3, nothing happened: run the `tower-whoami` check and start it again.
+command again. On exit 3, run the `tower-whoami` check. For each card waiting for an
+answer to a `changes` record, read its handoff and check for the `- fix-<N> answer:` line.
+If it is present, run the fix-check rule. Until T109, the watcher reports `handoff` only
+for merged cards. Then start the command again.
 On exit 4, another watcher holds the lock: notify the owner once and do not start a second
 watcher. If the host cannot run a background command, use the `loop` skill's old tick to
 check handoffs, blocked cards, inbox, comments and PRs.
