@@ -313,4 +313,37 @@ run_watch --until-event --interval 0 --max-polls 1
 assert_status 'missing handoff does not stop independent events' "$WATCH_STATUS" 0
 assert_eq 'missing handoff leaves card and comment visible' "$WATCH_OUT" $'merged\tT005\tready\ncomment\tT005\t.tower/comments/T005/review.md'
 assert_true 'missing handoff diagnostic stays visible' grep -q 'T005 is merged but has no non-empty handoff' "$TMP/watch.err"
+
+python3 - "$ROOT/lib" "$TMP" <<'PY'
+import sys
+from pathlib import Path
+from unittest.mock import patch
+
+sys.path.insert(0, sys.argv[1])
+import tower_msg
+import tower_watch
+
+state_path = Path(sys.argv[2]) / 'interrupted-wake.json'
+mailbox = Path(sys.argv[2]) / 'interrupted-mailbox'
+for status in ('queued', 'claimed', 'submitted'):
+    (mailbox / status).mkdir(parents=True)
+url = 'https://github.com/example/repo/pull/44'
+event = ('pr-merged', 'T011', url)
+key = f'wake:T011:{url}'
+state = {'seen': {f'pr-merged:T011:{url}'}, 'cards': {'T011': 'in-review'},
+         'prs': {'T011': {'state': 'MERGED'}}}
+with patch.object(tower_msg, 'mailbox', return_value=mailbox):
+    with patch.object(tower_watch.subprocess, 'run', side_effect=RuntimeError('interrupted send')):
+        try:
+            tower_watch.send_merge_wakes([event], state, Path(sys.argv[2]), state_path)
+        except RuntimeError as failure:
+            assert str(failure) == 'interrupted send'
+        else:
+            raise AssertionError('send was not attempted')
+    saved, _ = tower_watch.read_state(state_path)
+    assert key in saved['seen'], 'wake key was not saved before send'
+    with patch.object(tower_watch.subprocess, 'run', side_effect=AssertionError('duplicate send')):
+        assert tower_watch.send_merge_wakes([event], saved, Path(sys.argv[2]), state_path) == []
+PY
+assert_status 'interrupted send keeps durable wake key' "$?" 0
 summary

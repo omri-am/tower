@@ -201,7 +201,7 @@ def notify_and_callback(events, args, project):
                                env=environment, check=False)
 
 
-def send_merge_wakes(events, state, project):
+def send_merge_wakes(events, state, project, state_path):
     wakes = []
     for kind, card_id, url in events:
         if kind != 'pr-merged':
@@ -211,14 +211,16 @@ def send_merge_wakes(events, state, project):
             continue
         role = f'implementor-{card_id}'
         directory = tower_msg.mailbox(role)
-        if tower_msg.message_ids(directory, ('queued', 'claimed', 'submitted')):
+        pending = tower_msg.message_ids(directory, ('queued', 'claimed', 'submitted'))
+        state['seen'].add(key)
+        write_state(state_path, state)
+        if pending:
             result = 'pending'
         else:
             message = f'PR {url} merged. Finalize your handoff per the tower-implementor skill.'
             result = str(subprocess.run([str(tower_msg.BIN / 'tower-send'), role, message],
                                         cwd=project, capture_output=True, text=True,
                                         check=False).returncode)
-        state['seen'].add(key)
         wakes.append(('wake', card_id, result))
     return wakes
 
@@ -242,7 +244,7 @@ def watch(args):
             before = json.dumps(dict(state, seen=sorted(state['seen'])), sort_keys=True)
             events = observe(project, state)
             if not first and not args.no_merge_wake:
-                events.extend(send_merge_wakes(events, state, project))
+                events.extend(send_merge_wakes(events, state, project, path))
             polls += 1
             after = json.dumps(dict(state, seen=sorted(state['seen'])), sort_keys=True)
             if first or events or before != after:
