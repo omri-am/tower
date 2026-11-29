@@ -1,9 +1,18 @@
 # tower hooks
 
-Two hooks are auto-installed through `hooks.json`: the version notice and the implementor
-permission notice. Both ship with the plugin and need no setup. Every other hook here is a
-copy-paste snippet (`settings-snippets.json`) installed into the **target project's**
-`.claude/settings.json`. None is load-bearing: the protocol works without them.
+Three hooks are auto-installed through `hooks.json`: the version notice, orchestrator
+compaction hook, and implementor permission notice. They ship with the plugin and need no
+setup. Every other hook here is a copy-paste snippet (`settings-snippets.json`) installed
+into the **target project's** `.claude/settings.json`. None is load-bearing: the protocol
+works without them.
+
+## orchestrator-compact.sh (PreCompact and SessionStart hooks, auto-installed with the plugin)
+
+On `PreCompact`, `pre` prints instructions that tell the summary what tower state to keep.
+On `SessionStart` after compaction, `post` prints JSON that tells the orchestrator to run
+steps 1 to 5 of its rehydration ritual again. The hook acts only when `TOWER_ROLE` is exactly
+`orchestrator`. It prints nothing for other roles and unknown modes. The plugin installs both
+events automatically.
 
 ## tower-version-notice.sh (SessionStart hook, auto-installed with the plugin)
 
