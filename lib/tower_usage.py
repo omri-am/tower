@@ -103,11 +103,20 @@ def status_times(sidecar, relative):
     output = subprocess.check_output(['git', '-C', str(sidecar), 'log', '--follow',
                                       '--format=%x1e%cI', '-p', '--', relative], text=True)
     found = {}
-    for part in reversed(output.split('\x1e')[1:]):
+    card_id = CARD_ID.match(Path(relative).name).group()
+    for part in output.split('\x1e')[1:]:
         timestamp, _, patch = part.partition('\n')
-        for line in patch.splitlines():
+        lines = patch.splitlines()
+        for line in lines:
+            if line.startswith('copy from '):
+                return found
+            if line.startswith('rename from '):
+                source_id = CARD_ID.match(Path(line[len('rename from '):]).name)
+                if source_id and source_id.group() != card_id:
+                    return found
+        for line in lines:
             match = STATUS.match(line)
-            if match and match.group(1) not in found:
+            if match:
                 found[match.group(1)] = datetime.fromisoformat(timestamp.strip())
     return found
 

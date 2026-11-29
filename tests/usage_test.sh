@@ -100,8 +100,11 @@ with tempfile.TemporaryDirectory() as temporary:
     status('T002', 'in-flight', '2026-11-20T12:00:00+02:00')
     status('T003', 'in-flight', '2026-11-19T12:00:00+02:00')
     status('T004', 'in-flight', '2026-11-20T12:00:00+02:00')
-    status('T004', 'in-review', '2026-11-20T13:00:00+02:00')
-    status('T004', 'merged', '2026-11-20T14:00:00+02:00')
+    status('T004', 'blocked', '2026-11-20T12:30:00+02:00')
+    status('T004', 'ready', '2026-11-20T13:00:00+02:00')
+    status('T004', 'in-flight', '2026-11-20T14:00:00+02:00')
+    status('T004', 'in-review', '2026-11-20T15:00:00+02:00')
+    status('T004', 'merged', '2026-11-20T16:00:00+02:00')
     status('T005', 'in-flight', '2026-11-20T12:00:00+02:00')
     status('T005', 'in-review', '2026-11-20T13:00:00+02:00')
     status('T005', 'merged', '2026-11-20T14:00:00+02:00')
@@ -122,6 +125,9 @@ with tempfile.TemporaryDirectory() as temporary:
     claude_call(duplicate, 'call-one', 1, 2, 0, 1, branches['T001'], '2026-11-20T12:00:00Z')
     subagent = duplicate.parent / 'session-one' / 'subagents' / 'agent-1.jsonl'
     claude_call(subagent, 'call-two', 3, 4, 1, 2)
+    branchless_copy = config / 'projects' / 'four' / 'session-one.jsonl'
+    claude_call(branchless_copy, 'call-one', 1, 2, 0, 1, timestamp='2026-11-20T12:00:00Z')
+    claude_call(branchless_copy, 'call-branchless', 2, 1, 0, 1)
     claude_call(config / 'projects' / 'three' / 'session-one.jsonl', 'wrong-copy', 99, 0, 0, 1,
                 branches['T003'])
     claude_call(config / 'projects' / 'one' / 'session-two.jsonl', 'call-three', 4, 0, 0, 1,
@@ -159,10 +165,12 @@ with tempfile.TemporaryDirectory() as temporary:
     rows = {parts[1]: parts for line in result.stdout.splitlines()
             if (parts := line.split('\t'))[0] == 'card'}
     check('window excludes T003 and T006', sorted(rows), ['T001', 'T002', 'T004', 'T005'])
-    check('mixed card counts last Claude usage and Codex once', rows['T001'],
-          ['card', 'T001', 'mixed', 'claude-test', 'merged', '2', '3', '33', '34', '6',
-           '15', '30.0', '3.0', '6.0', '2', '2'])
+    check('mixed card counts branchless copy and each call once', rows['T001'],
+          ['card', 'T001', 'mixed', 'claude-test', 'merged', '2', '4', '35', '35', '6',
+           '16', '19.0', '3.0', '6.0', '2', '2'])
     check('unreviewed card has unknown times', rows['T002'][12:14], ['-', '-'])
+    check('repeated dispatch counts from first in-flight', rows['T004'][12:14], ['3.0', '4.0'])
+    check('rename keeps review and merge times', rows['T005'][12:14], ['1.0', '2.0'])
     check('agent trees stay byte-identical after report',
           (checksum_tree(config), checksum_tree(codex)), before)
 
@@ -205,13 +213,60 @@ with tempfile.TemporaryDirectory() as temporary:
     check('single-vendor averages', [line for line in lines if line[0] == 'vendor'],
           [['vendor', 'claude', '1', '10.0', '0.0', '0.0'],
            ['vendor', 'codex', '1', '40.0', '0.0', '0.0']])
-    check('coordination share', lines[-1], ['total', '6', '226', '2.6%'])
+    check('coordination share', lines[-1], ['total', '6', '229', '2.6%'])
     check('bad date is usage error', usage('--since=bad').returncode, 2)
     check('abbreviated note is a usage error', usage('--note').returncode, 2)
     check('repeated date is usage error', usage('--since', '2026-11-20', '--since', '2026-11-21').returncode, 2)
     check('note cannot combine with report', usage('--note-orchestrator', '--since', '2026-11-20').returncode, 2)
     empty = usage('--since', '2026-11-18', '--until', '2026-11-19')
     check('empty window succeeds without rows', (empty.returncode, empty.stdout), (0, ''))
+
+    copy_project = work / 'copy-project'
+    copy_project.mkdir()
+    git(copy_project, 'init', '-q', '-b', 'main')
+    git(copy_project, 'commit', '-q', '--allow-empty', '-m', 'init')
+    copy_sidecar = copy_project / '.tower'
+    copy_tasks = copy_sidecar / 'tasks'
+    copy_tasks.mkdir(parents=True)
+    git(copy_sidecar, 'init', '-q')
+    git(copy_sidecar, 'config', 'diff.renames', 'copies')
+    git(copy_sidecar, 'commit', '-q', '--allow-empty', '-m', 'init')
+    original = copy_tasks / 'T001-original.md'
+    original.write_text('---\nid: T001\nstatus: ready\nbranch: "tower/root/T001-original"\n---\n'
+                        + '\nShared card text that Git can detect as a copy.\n' * 30,
+                        encoding='utf-8')
+    git(copy_sidecar, 'add', '--', 'tasks/T001-original.md')
+    git(copy_sidecar, 'commit', '-q', '-m', 'plan original', when='2026-11-09T12:00:00+02:00')
+
+    def copy_status(card, value, when):
+        text = card.read_text(encoding='utf-8')
+        current = next(line for line in text.splitlines() if line.startswith('status: '))
+        card.write_text(text.replace(current, f'status: {value}', 1), encoding='utf-8')
+        git(copy_sidecar, 'add', '--', f'tasks/{card.name}')
+        git(copy_sidecar, 'commit', '-q', '-m', 'state', when=when)
+
+    copy_status(original, 'in-flight', '2026-11-10T12:00:00+02:00')
+    copy_status(original, 'in-review', '2026-11-10T15:00:00+02:00')
+    copy_status(original, 'merged', '2026-11-10T18:00:00+02:00')
+    copied = copy_tasks / 'T002-copied.md'
+    copied.write_text(original.read_text(encoding='utf-8').replace('id: T001', 'id: T002')
+                      .replace('status: merged', 'status: ready')
+                      .replace('tower/root/T001-original', branches['T002']), encoding='utf-8')
+    git(copy_sidecar, 'add', '--', 'tasks/T002-copied.md')
+    git(copy_sidecar, 'commit', '-q', '-m', 'copy card', when='2026-11-19T12:00:00+02:00')
+    copy_status(copied, 'in-flight', '2026-11-20T12:00:00+02:00')
+    copy_status(copied, 'in-review', '2026-11-20T14:00:00+02:00')
+    history = subprocess.check_output(['git', '-C', str(copy_sidecar), 'log', '--follow', '-p',
+                                       '--', 'tasks/T002-copied.md'], text=True)
+    check('copy fixture reaches older card history', 'copy from tasks/T001-original.md' in history, True)
+    copy_env = env.copy()
+    copy_env['TOWER_PROJECT_DIR'] = str(copy_project)
+    for bounds in ((), ('--since', '2026-11-20', '--until', '2026-11-21')):
+        copied_report = usage(*bounds, environment=copy_env)
+        check('copied card report succeeds', copied_report.returncode, 0)
+        copied_row = next(line.split('\t') for line in copied_report.stdout.splitlines()
+                          if line.startswith('card\tT002\t'))
+        check('copy does not import old status times', copied_row[12:14], ['2.0', '-'])
 
 print(f'  {checks} checks, 0 failed')
 PY
