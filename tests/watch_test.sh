@@ -338,6 +338,58 @@ assert_status 'missing handoff does not stop independent events' "$WATCH_STATUS"
 assert_eq 'missing handoff leaves card and comment visible' "$WATCH_OUT" $'merged\tT005\tready\ncomment\tT005\t.tower/comments/T005/review.md'
 assert_true 'missing handoff diagnostic stays visible' grep -q 'T005 is merged but has no non-empty handoff' "$TMP/watch.err"
 
+new_card "$PROJECT" T012
+CARD="$PROJECT/.tower/tasks/T012-test.md"
+run_watch --until-event --interval 0 --max-polls 1
+sed -i.bak 's/status: ready/status: in-flight/' "$CARD"
+rm "$CARD.bak"
+run_watch --until-event --interval 0 --max-polls 1
+assert_status 'in-flight transition has no event' "$WATCH_STATUS" 3
+sed -i.bak 's/status: in-flight/status: blocked/' "$CARD"
+rm "$CARD.bak"
+run_watch --until-event --interval 0 --max-polls 1
+assert_eq 'first block reports prior status' "$WATCH_OUT" $'blocked\tT012\tin-flight'
+run_watch --until-event --interval 0 --max-polls 1
+assert_status 'first block does not repeat after restart' "$WATCH_STATUS" 3
+sed -i.bak 's/status: blocked/status: in-flight/' "$CARD"
+rm "$CARD.bak"
+run_watch --until-event --interval 0 --max-polls 1
+assert_status 'return to in-flight has no event' "$WATCH_STATUS" 3
+python3 - "$PROJECT/.git/tower/root/watch/state.json" <<'PY'
+import json, sys
+path = sys.argv[1]
+with open(path) as stream:
+    state = json.load(stream)
+state['seen'].append('card:T012:blocked')
+with open(path, 'w') as stream:
+    json.dump(state, stream)
+PY
+sed -i.bak 's/status: in-flight/status: blocked/' "$CARD"
+rm "$CARD.bak"
+run_watch --until-event --interval 0 --max-polls 1
+assert_eq 'second block ignores legacy seen key' "$WATCH_OUT" $'blocked\tT012\tin-flight'
+run_watch --until-event --interval 0 --max-polls 1
+assert_status 'second block does not repeat after restart' "$WATCH_STATUS" 3
+
+new_card "$PROJECT" T013
+CARD="$PROJECT/.tower/tasks/T013-test.md"
+run_watch --until-event --interval 0 --max-polls 1
+sed -i.bak 's/status: ready/status: in-review/' "$CARD"
+rm "$CARD.bak"
+run_watch --until-event --interval 0 --max-polls 1
+assert_eq 'first review reports prior status' "$WATCH_OUT" $'in-review\tT013\tready'
+sed -i.bak 's/status: in-review/status: in-flight/' "$CARD"
+rm "$CARD.bak"
+run_watch --until-event --interval 0 --max-polls 1
+assert_status 'return from review has no event' "$WATCH_STATUS" 3
+sed -i.bak 's/status: in-flight/status: in-review/' "$CARD"
+rm "$CARD.bak"
+run_watch --until-event --interval 0 --max-polls 1
+assert_eq 'second review reports prior status' "$WATCH_OUT" $'in-review\tT013\tin-flight'
+assert_false 'review status has no permanent seen key' grep -Fq 'card:T013:in-review' "$PROJECT/.git/tower/root/watch/state.json"
+run_watch --until-event --interval 0 --max-polls 1
+assert_status 'second review does not repeat after restart' "$WATCH_STATUS" 3
+
 python3 -B - "$ROOT/lib" "$TMP" <<'PY'
 import sys
 from pathlib import Path
