@@ -75,6 +75,20 @@ assert_status 'completed checks do not repeat' "$WATCH_STATUS" 3
 set_pr OPEN bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb FAILURE 1 1
 run_watch --until-event --interval 0 --max-polls 1
 assert_eq 'new head, failed checks and comment' "$WATCH_OUT" $'pr-head\tT001\tbbbbbbb\npr-checks-failed\tT001\tbbbbbbb\npr-activity\tT001\t1 reviews, 1 comments'
+set_pr OPEN dddddddddddddddddddddddddddddddddddddddd NONE 1 1
+python3 - "$GH_REPLY" <<'PY'
+import json, sys
+with open(sys.argv[1]) as stream:
+    rows = json.load(stream)
+rows[0]['statusCheckRollup'] = [{'state': 'ERROR'}]
+with open(sys.argv[1], 'w') as stream:
+    json.dump(rows, stream)
+PY
+run_watch --until-event --interval 0 --max-polls 1
+assert_eq 'errored commit status fails checks' "$WATCH_OUT" $'pr-head\tT001\tddddddd\npr-checks-failed\tT001\tddddddd'
+set_pr OPEN eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee STARTUP_FAILURE 1 1
+run_watch --until-event --interval 0 --max-polls 1
+assert_eq 'failed check startup fails checks' "$WATCH_OUT" $'pr-head\tT001\teeeeeee\npr-checks-failed\tT001\teeeeeee'
 touch "$GH_FAIL"
 set_pr MERGED cccccccccccccccccccccccccccccccccccc SUCCESS 1 1
 run_watch --until-event --interval 0 --max-polls 1
@@ -127,12 +141,13 @@ PY
 run_watch --until-event --interval 0 --max-polls 1
 assert_eq 'closed PR event' "$WATCH_OUT" $'pr-closed\tT002\thttps://github.com/example/repo/pull/43'
 
-mkdir -p "$PROJECT/.tower/comments/T001" "$PROJECT/.git/tower/root/mailbox/orchestrator/queued"
+mkdir -p "$PROJECT/.tower/comments/T001" "$PROJECT/.tower/comments/T073a" "$PROJECT/.git/tower/root/mailbox/orchestrator/queued"
 printf 'comment\n' > "$PROJECT/.tower/comments/T001/review.md"
+printf 'comment\n' > "$PROJECT/.tower/comments/T073a/review.md"
 MESSAGE_ID='m-20261129T123456Z-0123456789abcdef0123456789abcdef'
 printf 'message\n' > "$PROJECT/.git/tower/root/mailbox/orchestrator/queued/$MESSAGE_ID"
 run_watch --until-event --interval 0 --max-polls 1
-assert_eq 'comment and mailbox event' "$WATCH_OUT" "$(printf 'comment\tT001\t.tower/comments/T001/review.md\nmessage\torchestrator\t%s' "$MESSAGE_ID")"
+assert_eq 'comment and mailbox event' "$WATCH_OUT" "$(printf 'comment\tT001\t.tower/comments/T001/review.md\ncomment\tT073a\t.tower/comments/T073a/review.md\nmessage\torchestrator\t%s' "$MESSAGE_ID")"
 run_watch --until-event --interval 0 --max-polls 1
 assert_status 'local events survive restart' "$WATCH_STATUS" 3
 

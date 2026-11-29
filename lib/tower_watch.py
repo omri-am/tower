@@ -15,8 +15,7 @@ import tower_msg
 
 
 PR_FIELDS = 'url,state,headRefOid,statusCheckRollup,reviews,comments'
-CARD_ID = re.compile(r'T\d+')
-FAILED_CHECKS = {'FAILURE', 'CANCELLED', 'TIMED_OUT'}
+FAILED_CHECKS = {'FAILURE', 'CANCELLED', 'TIMED_OUT', 'ERROR', 'STARTUP_FAILURE'}
 PENDING_CHECKS = {'PENDING', 'EXPECTED', 'QUEUED', 'IN_PROGRESS', 'WAITING', 'REQUESTED'}
 
 
@@ -146,8 +145,7 @@ def observe(project, state):
     for path in sorted((project / '.tower/comments').rglob('*')):
         if path.is_file():
             relative = path.relative_to(project).as_posix()
-            match = CARD_ID.search(relative)
-            card_id = match.group() if match else path.name
+            card_id = path.relative_to(project / '.tower/comments').parts[0]
             record(state, events, 'comment', card_id, relative, f'comment:{relative}')
 
     directory = tower_msg.mailbox('orchestrator')
