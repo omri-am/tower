@@ -101,11 +101,10 @@ def card_fields(path):
     return fields, sum(line.startswith('- ') for line in corrections.splitlines())
 
 
-def status_times(sidecar, relative):
+def status_times(sidecar, relative, card_id):
     output = subprocess.check_output(['git', '-C', str(sidecar), 'log', '--follow',
                                       '--format=%x1e%cI', '-p', '--', relative], text=True)
     found = {}
-    card_id = CARD_ID.match(Path(relative).name).group()
     for part in output.split('\x1e')[1:]:
         timestamp, _, patch = part.partition('\n')
         lines = patch.splitlines()
@@ -113,7 +112,7 @@ def status_times(sidecar, relative):
             if line.startswith('copy from '):
                 return found
             if line.startswith('rename from '):
-                source_id = CARD_ID.match(Path(line[len('rename from '):]).name)
+                source_id = CARD_ID.match(Path(line[len('rename from '):]).name.upper())
                 if source_id and source_id.group() != card_id:
                     return found
         for line in lines:
@@ -250,7 +249,7 @@ def report(args):
         fields, corrections = card_fields(path)
         if not CARD_ID.fullmatch(fields.get('id', '')):
             continue
-        times = status_times(sidecar, 'tasks/' + path.name)
+        times = status_times(sidecar, 'tasks/' + path.name, fields['id'])
         dispatch = times.get('in-flight')
         if not dispatch or not in_window(dispatch.astimezone().date(), args.since, args.until):
             continue

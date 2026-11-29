@@ -268,5 +268,73 @@ with tempfile.TemporaryDirectory() as temporary:
                           if line.startswith('card\tT002\t'))
         check('copy does not import old status times', copied_row[12:14], ['2.0', '-'])
 
+    lower = copy_tasks / 't007-lower.md'
+    lower.write_text('---\nid: T007\nstatus: ready\nbranch: "tower/root/T007-lower"\n---\n',
+                     encoding='utf-8')
+    git(copy_sidecar, 'add', '--', 'tasks/t007-lower.md')
+    git(copy_sidecar, 'commit', '-q', '-m', 'plan lower-case card', when='2026-11-19T12:00:00+02:00')
+    copy_status(lower, 'in-flight', '2026-11-20T12:00:00+02:00')
+    copy_status(lower, 'in-review', '2026-11-20T15:00:00+02:00')
+    claude_call(config / 'projects' / 'lower' / 'session-lower.jsonl', 'lower-call',
+                1, 0, 0, 1, 'tower/root/T007-lower')
+    lower_report = usage('--since', '2026-11-20', '--until', '2026-11-21', environment=copy_env)
+    check('lower-case card report succeeds: ' + lower_report.stderr, lower_report.returncode, 0)
+    lower_row = next(line.split('\t') for line in lower_report.stdout.splitlines()
+                     if line.startswith('card\tT007\t'))
+    check('lower-case card uses its own status times', lower_row[12:14], ['3.0', '-'])
+
+    for source_name in ('T001-original.md', 't001-x.md'):
+        rename_project = work / ('rename-' + source_name)
+        rename_project.mkdir()
+        git(rename_project, 'init', '-q', '-b', 'main')
+        git(rename_project, 'commit', '-q', '--allow-empty', '-m', 'init')
+        rename_sidecar = rename_project / '.tower'
+        rename_tasks = rename_sidecar / 'tasks'
+        rename_tasks.mkdir(parents=True)
+        git(rename_sidecar, 'init', '-q')
+        git(rename_sidecar, 'commit', '-q', '--allow-empty', '-m', 'init')
+        source = rename_tasks / source_name
+        source.write_text('---\nid: T001\nstatus: ready\nbranch: "tower/root/T001-original"\n---\n'
+                          + '\nShared card text that Git can detect as a rename.\n' * 22,
+                          encoding='utf-8')
+        git(rename_sidecar, 'add', '--', f'tasks/{source_name}')
+        git(rename_sidecar, 'commit', '-q', '-m', 'plan source', when='2026-11-09T12:00:00+02:00')
+
+        def rename_status(card, value, when):
+            text = card.read_text(encoding='utf-8')
+            current = next(line for line in text.splitlines() if line.startswith('status: '))
+            card.write_text(text.replace(current, f'status: {value}', 1), encoding='utf-8')
+            git(rename_sidecar, 'add', '--', f'tasks/{card.name}')
+            git(rename_sidecar, 'commit', '-q', '-m', 'state', when=when)
+
+        rename_status(source, 'in-flight', '2026-11-10T12:00:00+02:00')
+        rename_status(source, 'in-review', '2026-11-10T15:00:00+02:00')
+        rename_status(source, 'merged', '2026-11-10T18:00:00+02:00')
+        renamed = rename_tasks / 'T002-renamed.md'
+        git(rename_sidecar, 'mv', f'tasks/{source_name}', 'tasks/T002-renamed.md')
+        renamed.write_text(renamed.read_text(encoding='utf-8').replace('id: T001', 'id: T002')
+                           .replace('status: merged', 'status: ready')
+                           .replace('tower/root/T001-original', branches['T002']),
+                           encoding='utf-8')
+        git(rename_sidecar, 'add', '--', 'tasks/T002-renamed.md')
+        git(rename_sidecar, 'commit', '-q', '-m', 'rename and change id',
+            when='2026-11-19T12:00:00+02:00')
+        rename_status(renamed, 'in-flight', '2026-11-20T12:00:00+02:00')
+        rename_status(renamed, 'in-review', '2026-11-20T14:00:00+02:00')
+        history = subprocess.check_output(['git', '-C', str(rename_sidecar), 'log',
+                                           '--follow', '--name-status', '--',
+                                           'tasks/T002-renamed.md'], text=True)
+        check(f'{source_name} rename is R095', f'R095\ttasks/{source_name}\ttasks/T002-renamed.md' in history, True)
+        rename_env = env.copy()
+        rename_env['TOWER_PROJECT_DIR'] = str(rename_project)
+        for bounds in ((), ('--since', '2026-11-20', '--until', '2026-11-21')):
+            renamed_report = usage(*bounds, environment=rename_env)
+            check(f'{source_name} renamed report succeeds: ' + renamed_report.stderr,
+                  renamed_report.returncode, 0)
+            renamed_row = next(line.split('\t') for line in renamed_report.stdout.splitlines()
+                               if line.startswith('card\tT002\t'))
+            check(f'{source_name} rename stops at another id {bounds}',
+                  renamed_row[12:14], ['2.0', '-'])
+
 print(f'  {checks} checks, 0 failed')
 PY
