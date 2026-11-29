@@ -311,16 +311,20 @@ progress — notifications must stay rare enough to mean something.
 
 ## Standing loop — start it yourself
 
-Unless the owner said this is a one-shot consultation, check each `in-review` card once
-after the rehydration ritual and before this session's first watcher start. Read its PR
-state and head with
-`gh pr view <pr> --json state,headRefOid`. For a merged PR whose card is not `merged`,
-first run `tower inbox --role implementor-<id>`. If it lists a message, wait for
-finalization. Otherwise send the merge wake once with
+After the rehydration ritual, skip this standing loop if the owner requested a one-shot
+consultation. Otherwise, check whether `runtime_root()/watch/state.json` exists. If it
+is absent, run `tower-watch --until-event --max-polls 1 --interval 0` once from the
+project directory to create the state. It exits 3. Still in this first-run case, check
+each `in-review` card with
+`gh pr view <pr> --json state,headRefOid,statusCheckRollup`. For a merged PR whose card is
+not `merged`, first run `tower inbox --role implementor-<id>`. If it lists a message, wait
+for finalization. Otherwise send the merge wake once with
 `tower send implementor-<id> "PR <url> merged. Finalize your handoff per the tower-implementor skill."`
 and follow the merge-wake exit rules above. This is the only case where the orchestrator
-sends the wake itself. Run the fix-check rule for an open PR whose head is not reviewed.
-The watcher reports nothing on its first poll when it creates the project's state.
+sends the wake itself. For an open PR, run the fix-check rule if its head is not reviewed.
+For that open PR, apply the merge gate if checks finished on a reviewed head. The first
+watcher poll is silent only when it creates this state. Seeding before reconciliation
+covers earlier changes, and the normal watcher reports later changes.
 
 Then start `tower-watch --until-event --max-wait 3600` from the project directory as the
 session's one background command. When it exits 0, act on each tab-separated event line:
@@ -341,12 +345,12 @@ session's one background command. When it exits 0, act on each tab-separated eve
 - `comment`: read it against the current card.
 - `message`: read and acknowledge it.
 
-Extend the draft frontier when it is thinner than 2-3 decision-complete cards per branch;
-finalize prompts for owner-approved ready cards; notify only at HITL gates. Then start the
-command again. On exit 3, run the `tower-whoami` check. For each card waiting for an
-answer to a `changes` record, read its handoff and check for the `- fix-<N> answer:` line.
-If it is present, run the fix-check rule. Until T109, the watcher reports `handoff` only
-for merged cards. Then start the command again.
+After exit 0 or 3, read the handoff of each card waiting for an answer to a `changes`
+record. If its `- fix-<N> answer:` line is present, run the fix-check rule. Until T109,
+the watcher reports `handoff` only for merged cards. Extend the draft frontier when it
+is thinner than 2-3 decision-complete cards per branch. Finalize prompts for
+owner-approved `ready` cards whose dependencies merged. Notify only at HITL gates.
+On exit 3, also run the `tower-whoami` check. Then start the command again.
 On exit 4, another watcher holds the lock: notify the owner once and do not start a second
 watcher. If the host cannot run a background command, use the `loop` skill's old tick to
 check handoffs, blocked cards, inbox, comments and PRs.
