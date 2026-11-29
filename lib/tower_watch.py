@@ -129,14 +129,22 @@ def observe(project, state):
             record(state, events, kind, card_id, card['pr'], f'{kind}:{card_id}:{card["pr"]}')
         reviews = len(pr.get('reviews') or [])
         comments = len(pr.get('comments') or [])
+        activity = old.get('activity', 0)
         if reviews > old.get('reviews', 0) or comments > old.get('comments', 0):
+            activity += 1
             detail = f'{reviews} reviews, {comments} comments'
             record(state, events, 'pr-activity', card_id, detail,
-                   f'activity:{card_id}:{reviews}:{comments}')
+                   f'activity:{card_id}:{activity}')
         state['prs'][card_id] = {'head': head, 'checks': result, 'state': pr_state,
-                                 'reviews': reviews, 'comments': comments}
+                                 'reviews': reviews, 'comments': comments, 'activity': activity}
 
-    handoffs = command([str(tower_msg.BIN / 'tower-handoffs')], project).splitlines()
+    handoffs_result = subprocess.run([str(tower_msg.BIN / 'tower-handoffs')], cwd=project,
+                                     capture_output=True, text=True)
+    if handoffs_result.returncode not in (0, 1):
+        raise subprocess.CalledProcessError(handoffs_result.returncode, 'tower-handoffs')
+    if handoffs_result.stderr:
+        sys.stderr.write(handoffs_result.stderr)
+    handoffs = handoffs_result.stdout.splitlines()
     for card_id in handoffs:
         path = project / '.tower/handoffs' / f'{card_id}-handoff.md'
         digest = command(['git', 'hash-object', str(path)], project).strip()

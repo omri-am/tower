@@ -135,6 +135,8 @@ The first poll creates a baseline without printing events. Later polls save seen
 keys and card statuses in `runtime_root()/watch/state.json`, so a restart does not repeat
 an event. One watcher holds `runtime_root()/watch/lock` for its entire run. A failed `gh`
 poll prints a diagnostic and leaves PR state unchanged; other events still report.
+If a merged card has no handoff, `tower-handoffs` prints its diagnostic while the watcher
+continues to report other events.
 
 `--until-event` prints every event from the first poll with new events and exits 0. With
 `--max-wait s` or `--max-polls n`, it exits 3 and prints nothing if no event arrives.

@@ -72,6 +72,12 @@ run_watch --until-event --interval 0 --max-polls 1
 assert_eq 'finished checks and review activity' "$WATCH_OUT" $'pr-checks-passed\tT001\taaaaaaa\npr-activity\tT001\t1 reviews, 0 comments'
 run_watch --until-event --interval 0 --max-polls 1
 assert_status 'completed checks do not repeat' "$WATCH_STATUS" 3
+set_pr OPEN aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa SUCCESS 0 0
+run_watch --until-event --interval 0 --max-polls 1
+assert_status 'a deleted review has no activity event' "$WATCH_STATUS" 3
+set_pr OPEN aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa SUCCESS 1 0
+run_watch --until-event --interval 0 --max-polls 1
+assert_eq 'activity reports a rise after deletion' "$WATCH_OUT" $'pr-activity\tT001\t1 reviews, 0 comments'
 set_pr OPEN bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb FAILURE 1 1
 run_watch --until-event --interval 0 --max-polls 1
 assert_eq 'new head, failed checks and comment' "$WATCH_OUT" $'pr-head\tT001\tbbbbbbb\npr-checks-failed\tT001\tbbbbbbb\npr-activity\tT001\t1 reviews, 1 comments'
@@ -233,4 +239,15 @@ rm "$PROJECT/.tower/tasks/T004-test.md.bak"
 wait "$WATCHER"
 assert_status 'live watcher exits when card changes' "$?" 0
 assert_eq 'live watcher reports status change' "$(cat "$TMP/live.out")" $'blocked\tT004\tready'
+
+new_card "$PROJECT" T005
+run_watch --until-event --interval 0 --max-polls 1
+sed -i.bak 's/status: ready/status: merged/' "$PROJECT/.tower/tasks/T005-test.md"
+rm "$PROJECT/.tower/tasks/T005-test.md.bak"
+mkdir -p "$PROJECT/.tower/comments/T005"
+printf 'comment\n' > "$PROJECT/.tower/comments/T005/review.md"
+run_watch --until-event --interval 0 --max-polls 1
+assert_status 'missing handoff does not stop independent events' "$WATCH_STATUS" 0
+assert_eq 'missing handoff leaves card and comment visible' "$WATCH_OUT" $'merged\tT005\tready\ncomment\tT005\t.tower/comments/T005/review.md'
+assert_true 'missing handoff diagnostic stays visible' grep -q 'T005 is merged but has no non-empty handoff' "$TMP/watch.err"
 summary
