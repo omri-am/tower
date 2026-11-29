@@ -51,6 +51,8 @@ project.
    addressable — `rm -f .tower/orchestrator` rather than leave a stale name, and escalations
    arrive as `blocked` cards instead. Non-Claude orchestrators skip this and leave the file
    absent.
+   Then run `tower usage --note-orchestrator` from the project directory to locate this
+   session's transcript, and continue the ritual if it exits non-zero (nothing was noted).
 1. `.tower/design.md`
 2. `.tower/card-sizing.md` — this project's card-size limits (absent means the `PROTOCOL.md`
    defaults apply)
