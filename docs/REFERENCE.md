@@ -22,7 +22,7 @@ Existing hyphenated names remain supported. Bootstrap once after upgrading to li
 | `tower-card [id...] [--plain] [--track <name>\|-]` | you, orchestrator | Renders a card in full, or a board that can show or filter by track |
 | `tower-learnings --for\|--check\|--scopes` | orchestrator | Selects, audits, or lists scoped learnings |
 | `tower-pr-wait [id] [--interval <seconds>] [--max-wait <seconds>]` | implementor | Blocks until the PR leaves OPEN; prints `MERGED <pr>` or `CLOSED <pr>`; at the `--max-wait` limit, prints `OPEN <pr>` and exits 3 |
-| `tower-watch` | you, optionally | Reports PR merges without finalizing cards |
+| `tower-watch [--interval s] [--until-event] [--max-wait s] [--max-polls n] [--on-merge '<cmd>']` | orchestrator | Reports new card, handoff, comment, mailbox and PR events; can exit on the first poll with events |
 | `tower-handoffs` | orchestrator | Lists finalized handoffs whose content has not been ingested |
 | `tower-tracks` | orchestrator | Checks the track charters and every card's track, and prints card counts per track by status |
 | `tower usage [--since YYYY-MM-DD] [--until YYYY-MM-DD]` | you, orchestrator | Reports card and orchestrator session tokens, time, and coordination share |
@@ -123,10 +123,28 @@ automatically, because `tower-locate --task T###` already resolved the project f
 it. So `tower-dispatch T### --prep` works from anywhere in the repo or any worktree of it,
 and the worktree's existing branch is recorded on the card.
 
-`tower-watch [--interval s] [--on-merge '<cmd>']` polls in-review cards' PRs via `gh`; on a
-merge it notifies and runs the optional command with
-`TOWER_TASK` and `TOWER_PR` set — e.g. to prompt a non-Claude orchestrator via
-`codex exec resume`. A Claude orchestrator on `/loop` does not need it.
+`tower-watch` polls the project every 120 seconds by default. `--interval s` accepts a
+non-negative integer. Each event is one tab-separated line: `<kind>\t<id>\t<detail>`.
+Card status changes produce `blocked`, `in-review` or `merged`, with the previous status
+as detail. Pending handoff hashes, new files under `.tower/comments/` and new queued or
+submitted orchestrator messages produce `handoff`, `comment` and `message`. For in-review
+cards with a PR, the watcher also reports `pr-head`, `pr-checks-passed`,
+`pr-checks-failed`, `pr-merged`, `pr-closed` and `pr-activity`.
+
+The first poll creates a baseline without printing events. Later polls save seen event
+keys and card statuses in `runtime_root()/watch/state.json`, so a restart does not repeat
+an event. One watcher holds `runtime_root()/watch/lock` for its entire run. A failed `gh`
+poll prints a diagnostic and leaves PR state unchanged; other events still report.
+If a merged card has no handoff, `tower-handoffs` prints its diagnostic while the watcher
+continues to report other events.
+
+`--until-event` prints every event from the first poll with new events and exits 0. With
+`--max-wait s` or `--max-polls n`, it exits 3 and prints nothing if no event arrives.
+Without `--until-event`, it continues polling, notifies on blocked cards and PR merges,
+and runs `--on-merge '<cmd>'` with `TOWER_TASK` and `TOWER_PR` set. `--max-polls n`
+ends this loop with exit 0. Exit 1 means an error, exit 2 means invalid arguments,
+and exit 4 means another watcher holds the lock. The watcher never changes cards or
+commits.
 
 ## `tower-doctor`
 
