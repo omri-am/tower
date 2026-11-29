@@ -114,22 +114,23 @@ with tempfile.TemporaryDirectory() as temporary:
     first = config / 'projects' / 'one' / 'session-one.jsonl'
     claude_call(first, 'call-one', 1, 2, 0, 1, branches['T001'])
     claude_call(first, 'call-one', 10, 20, 5, 7)
-    subagent = first.parent / 'session-one' / 'subagents' / 'agent-1.jsonl'
-    claude_call(subagent, 'call-two', 3, 4, 1, 2)
     duplicate = config / 'projects' / 'two' / 'session-one.jsonl'
     claude_call(duplicate, 'call-one', 10, 20, 5, 7, branches['T001'])
+    subagent = duplicate.parent / 'session-one' / 'subagents' / 'agent-1.jsonl'
+    claude_call(subagent, 'call-two', 3, 4, 1, 2)
     claude_call(config / 'projects' / 'one' / 'session-two.jsonl', 'call-three', 4, 0, 0, 1,
                 branches['T002'])
     claude_call(config / 'projects' / 'one' / 'session-three.jsonl', 'call-four', 99, 0, 0, 1,
                 branches['T003'])
-    claude_call(config / 'projects' / 'one' / 'session-five.jsonl', 'call-five', 5, 5, 0, 1,
-                branches['T005'])
+    late_branch = config / 'projects' / 'one' / 'session-five.jsonl'
+    for _ in range(70):
+        json_line(late_branch, {'type': 'metadata'})
+    claude_call(late_branch, 'call-five', 5, 5, 0, 1, branches['T005'])
     claude_call(config / 'projects' / 'one' / 'session-six.jsonl', 'call-six', 99, 0, 0, 1,
                 branches['T006'])
     claude_call(config / 'projects' / 'one' / 'wrong-branch.jsonl', 'wrong', 100, 0, 0, 1,
                 'other-branch')
-    claude_call(config / 'projects' / 'one' / 'orchestrator-id.jsonl', 'orch-call', 2, 3, 1, 1,
-                'tower-orchestrator')
+    claude_call(config / 'projects' / 'one' / 'orchestrator-id.jsonl', 'orch-call', 2, 3, 1, 1)
     rollout_dir = codex / 'sessions' / '2026' / '11' / '20'
     codex_rollout(rollout_dir / 'rollout-one.jsonl', branches['T001'], 30, 10, 6)
     codex_rollout(rollout_dir / 'rollout-four.jsonl', branches['T004'], 40, 10, 5)

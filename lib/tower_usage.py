@@ -118,7 +118,7 @@ def in_window(day, since, until):
 
 def claude_branch(path):
     with path.open(encoding='utf-8') as stream:
-        for _, line in zip(range(64), stream):
+        for line in stream:
             try:
                 row = json.loads(line)
             except json.JSONDecodeError:
@@ -130,12 +130,12 @@ def claude_branch(path):
 
 def claude_sessions(config):
     by_branch = defaultdict(dict)
-    by_id = {}
+    by_id = defaultdict(list)
     for path in config.glob('projects/*/*.jsonl'):
         branch = claude_branch(path)
+        by_id[path.stem].append(path)
         if branch is not None:
-            by_branch[branch].setdefault(path.stem, path)
-            by_id.setdefault(path.stem, path)
+            by_branch[branch][path.stem] = by_id[path.stem]
     return by_branch, by_id
 
 
@@ -163,13 +163,14 @@ def codex_sessions(home, since):
     return by_branch
 
 
-def claude_usage(path):
+def claude_usage(paths):
     calls = {}
-    for transcript in [path, *path.parent.glob(path.stem + '/subagents/*.jsonl')]:
-        for row in read_json_lines(transcript):
-            message = row.get('message') or {}
-            if message.get('id') and message.get('usage'):
-                calls[message['id']] = message
+    for path in paths:
+        for transcript in [path, *path.parent.glob(path.stem + '/subagents/*.jsonl')]:
+            for row in read_json_lines(transcript):
+                message = row.get('message') or {}
+                if message.get('id') and message.get('usage'):
+                    calls[message['id']] = message
     usage = []
     models = Counter()
     for message in calls.values():
@@ -247,8 +248,8 @@ def report(args):
             continue
         calls = []
         models = Counter()
-        for path in claude_paths:
-            new_calls, new_models = claude_usage(path)
+        for paths in claude_paths:
+            new_calls, new_models = claude_usage(paths)
             calls.extend(new_calls)
             models.update(new_models)
         for path in codex_paths:
