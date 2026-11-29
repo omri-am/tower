@@ -29,7 +29,7 @@ def parse_date(value):
 
 
 def arguments(argv):
-    parser = argparse.ArgumentParser(prog='tower-usage')
+    parser = argparse.ArgumentParser(prog='tower-usage', allow_abbrev=False)
     parser.add_argument('--since', type=parse_date)
     parser.add_argument('--until', type=parse_date)
     parser.add_argument('--note-orchestrator', action='store_true')
@@ -167,13 +167,18 @@ def claude_usage(paths):
     calls = {}
     for path in paths:
         for transcript in [path, *path.parent.glob(path.stem + '/subagents/*.jsonl')]:
+            file_calls = {}
             for row in read_json_lines(transcript):
                 message = row.get('message') or {}
                 if message.get('id') and message.get('usage'):
-                    calls[message['id']] = message
+                    file_calls[message['id']] = (row.get('timestamp') or '', message)
+            for message_id, candidate in file_calls.items():
+                previous = calls.get(message_id)
+                if previous is None or candidate[0] >= previous[0]:
+                    calls[message_id] = candidate
     usage = []
     models = Counter()
-    for message in calls.values():
+    for _, message in calls.values():
         counts = message['usage']
         uncached = counts.get('input_tokens', 0)
         read = counts.get('cache_read_input_tokens', 0)

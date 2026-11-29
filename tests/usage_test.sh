@@ -39,12 +39,14 @@ def json_line(path, item):
         stream.write(json.dumps(item) + '\n')
 
 
-def claude_call(path, message_id, uncached, read, write, output, branch=None):
+def claude_call(path, message_id, uncached, read, write, output, branch=None, timestamp=None):
     row = {'type': 'assistant', 'message': {'id': message_id, 'model': 'claude-test',
            'usage': {'input_tokens': uncached, 'cache_read_input_tokens': read,
                      'cache_creation_input_tokens': write, 'output_tokens': output}}}
     if branch:
         row['gitBranch'] = branch
+    if timestamp:
+        row['timestamp'] = timestamp
     json_line(path, row)
 
 
@@ -112,10 +114,10 @@ with tempfile.TemporaryDirectory() as temporary:
     config = work / 'claude'
     codex = work / 'codex'
     first = config / 'projects' / 'one' / 'session-one.jsonl'
-    claude_call(first, 'call-one', 1, 2, 0, 1, branches['T001'])
-    claude_call(first, 'call-one', 10, 20, 5, 7)
+    claude_call(first, 'call-one', 1, 2, 0, 1, branches['T001'], '2026-11-20T12:03:00Z')
+    claude_call(first, 'call-one', 10, 20, 5, 7, timestamp='2026-11-20T12:02:00Z')
     duplicate = config / 'projects' / 'two' / 'session-one.jsonl'
-    claude_call(duplicate, 'call-one', 10, 20, 5, 7, branches['T001'])
+    claude_call(duplicate, 'call-one', 1, 2, 0, 1, branches['T001'], '2026-11-20T12:00:00Z')
     subagent = duplicate.parent / 'session-one' / 'subagents' / 'agent-1.jsonl'
     claude_call(subagent, 'call-two', 3, 4, 1, 2)
     claude_call(config / 'projects' / 'one' / 'session-two.jsonl', 'call-three', 4, 0, 0, 1,
@@ -201,6 +203,7 @@ with tempfile.TemporaryDirectory() as temporary:
            ['vendor', 'codex', '1', '40.0', '0.0', '0.0']])
     check('coordination share', lines[-1], ['total', '6', '226', '2.6%'])
     check('bad date is usage error', usage('--since=bad').returncode, 2)
+    check('abbreviated note is a usage error', usage('--note').returncode, 2)
     check('repeated date is usage error', usage('--since', '2026-11-20', '--since', '2026-11-21').returncode, 2)
     check('note cannot combine with report', usage('--note-orchestrator', '--since', '2026-11-20').returncode, 2)
     empty = usage('--since', '2026-11-18', '--until', '2026-11-19')
