@@ -71,8 +71,8 @@ run variance. Even with a fixed model, the rows do not isolate independent parts
 | `--variant owner-plugins` | `-c plugins.<enabled>.enabled=false` for other plugins | GPT-6.2 Sol | 31,346 | -19 |
 
 The script derives the per-server and per-plugin keys at run time and never
-prints their names. One quoted server key needed an inline table override to
-preserve its transport settings. The negative differences are smaller than the
+prints their names. One quoted server key needed an inline table override with
+a disabled placeholder transport. The negative differences are smaller than the
 198-token spread between the full and tower-plugin rows. No project instruction
 file exists in this checkout, so `project_doc_max_bytes=0` had little to remove.
 The skills override disables automatic skills instructions; it does not prove
@@ -102,10 +102,10 @@ range covers different dates, prompts, and real work.
 
 The Claude CLI reported $1.832241 for all completed calls in this card,
 including the first diagnostic and two repeated full calls. Codex reported tokens
-but no USD cost. Its 12 completed diagnostic and measurement calls used 360,564
-input and 238 output tokens. At the [highest published GPT-6.2 Sol rate](https://developers.openai.com/api/docs/pricing),
-including a 10% regional uplift, those tokens cost at most $4.7752. Claude's
-reported cost plus that upper estimate is $6.6074, below the $10 limit. Codex
+but no USD cost. Its 13 completed diagnostic and measurement calls used 391,989
+input and 243 output tokens. At the [highest published GPT-6.2 Sol rate](https://developers.openai.com/api/docs/pricing),
+including a 10% regional uplift, those tokens cost at most $5.1903. Claude's
+reported cost plus that upper estimate is $7.0226, below the $10 limit. Codex
 does not report actual USD billing, so the exact total is unverified.
 
 ## Proposal for implementor dispatch

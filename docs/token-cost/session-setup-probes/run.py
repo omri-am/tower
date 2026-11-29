@@ -47,20 +47,6 @@ def configured_sections(config, group):
     return [section["name"] for section in sections if section["enabled"]]
 
 
-def section_assignments(config, group, name):
-    section = "[" + group + "." + name + "]"
-    lines = config.read_text().splitlines()
-    start = lines.index(section) + 1
-    assignments = []
-    for line in lines[start:]:
-        if line.startswith("["):
-            break
-        if ("=" in line and not line.lstrip().startswith("#") and
-                not re.match(r"\s*enabled\s*=", line)):
-            assignments.append(line.strip())
-    return assignments
-
-
 def codex_overrides(config, variant):
     if variant == "instructions":
         return ["-c", "project_doc_max_bytes=0"]
@@ -81,8 +67,7 @@ def codex_overrides(config, variant):
         key = group + "." + name
         if group == "mcp_servers" and " " in name:
             # Codex 0.172 rejects a dotted override for this quoted server key.
-            fields = section_assignments(config, group, name)
-            flags.extend(["-c", key + "={" + ",".join(fields + ["enabled=false"]) + "}"])
+            flags.extend(["-c", key + '={url="http://127.0.0.1:1",enabled=false}'])
         else:
             flags.extend(["-c", key + ".enabled=false"])
     return flags

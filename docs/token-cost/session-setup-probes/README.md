@@ -9,7 +9,9 @@ bash docs/token-cost/session-setup-probes/run.sh
 Use `--case` and `--variant` to rerun one row. The script prints only category names,
 token counts, model names, and Claude-reported cost. It reads the owner's Codex
 configuration to build `-c` overrides for enabled MCP servers and plugins, without
-printing their names or values. It changes no configuration file. Codex writes its
+printing their names or values. A quoted server key uses a disabled placeholder
+transport, so no private URL enters process arguments. The script changes no
+configuration file. Codex writes its
 normal rollout under its session directory. The script reads the first `token_count`
 event from that rollout.
 
