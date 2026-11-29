@@ -10,6 +10,7 @@ import uuid
 
 
 BUDGET_USD = 15.0
+BUDGET_RESERVE_USD = 3.0
 PREVIOUS_SPEND_USD = float(os.environ.get("PROBE_PREVIOUS_SPEND_USD", "0"))
 FILLER = ("Call me Ishmael. Some years ago, never mind how long precisely, "
           "having little or no money in my purse, and nothing particular to interest me on shore. ")
@@ -28,9 +29,9 @@ def boundaries(session_id):
 
 
 def run_call(session_id, settings, flags, prompt, remaining, first=False, env_window=None):
-    budget = min(3.0, remaining)
+    budget = min(3.0, remaining - BUDGET_RESERVE_USD)
     if budget <= 0:
-        raise RuntimeError("Probe budget exhausted")
+        raise RuntimeError(f"Probe budget reserve reached; session {session_id}")
     command = ["claude", "-p", "--output-format", "json", "--model", "sonnet",
                "--tools", "", "--permission-prompts", "none", "--settings", str(settings),
                "--setting-sources", "", "--max-budget-usd", str(budget)]
@@ -44,7 +45,14 @@ def run_call(session_id, settings, flags, prompt, remaining, first=False, env_wi
     result = subprocess.run(command, input=prompt, text=True, capture_output=True,
                             cwd=settings.parent, env=env, timeout=360)
     if result.returncode:
-        raise RuntimeError(f"claude exited {result.returncode}: {result.stderr[-500:]}")
+        try:
+            costs = [record["totalCostUSD"] for record in transcript(session_id)
+                     if record.get("type") == "cost-state"]
+            session_cost = costs[-1] if costs else "unknown"
+        except RuntimeError:
+            session_cost = "unknown"
+        raise RuntimeError(f"claude exited {result.returncode}; session {session_id}; "
+                           f"transcript session cost {session_cost}: {result.stderr[-500:]}")
     payload = json.loads(result.stdout)
     usage = payload.get("usage") or {}
     return {"session_cost_usd": payload["total_cost_usd"],
@@ -72,6 +80,7 @@ def probe(name, setting_window, flag_window, env_window, total):
     post_marker = "MARK-POST-" + uuid.uuid4().hex[:12]
     with tempfile.TemporaryDirectory(prefix="tower-compact-probe-") as temporary:
         settings = settings_file(Path(temporary), setting_window, pre_marker, post_marker)
+        print(json.dumps({"run": name, "session_id": session_id}), flush=True)
         calls = []
         previous_session_cost = 0.0
 
