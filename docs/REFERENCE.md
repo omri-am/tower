@@ -126,10 +126,11 @@ and the worktree's existing branch is recorded on the card.
 `tower-watch` polls the project every 120 seconds by default. `--interval s` accepts a
 non-negative integer. Each event is one tab-separated line: `<kind>\t<id>\t<detail>`.
 Card status changes produce `blocked`, `in-review` or `merged`, with the previous status
-as detail. Pending handoff hashes, new files under `.tower/comments/` and new queued or
-submitted orchestrator messages produce `handoff`, `comment` and `message`. For in-review
-cards with a PR, the watcher also reports `pr-head`, `pr-checks-passed`,
-`pr-checks-failed`, `pr-merged`, `pr-closed` and `pr-activity`.
+as detail. Handoff file changes for `in-flight`, `in-review` and `blocked` cards produce
+`draft-handoff` with the short content hash. Pending merged handoff hashes, new files under
+`.tower/comments/` and new queued or submitted orchestrator messages produce `handoff`,
+`comment` and `message`. For in-review cards with a PR, the watcher also reports `pr-head`,
+`pr-checks-passed`, `pr-checks-failed`, `pr-merged`, `pr-closed` and `pr-activity`.
 For a `pr-merged` event, the watcher sends the implementor one merge wake and reports
 `wake\t<id>\t<exit code>`. A pending message produces `wake\t<id>\tpending` without a
 new send. `--no-merge-wake` disables the send and the `wake` event.

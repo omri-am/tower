@@ -114,6 +114,12 @@ def observe(project, state):
                 and status in ('blocked', 'in-review', 'merged')):
             record(state, events, status, card_id, previous, f'card:{card_id}:{status}')
         state['cards'][card_id] = status
+        if status in ('in-flight', 'in-review', 'blocked'):
+            path = project / '.tower/handoffs' / f'{card_id}-handoff.md'
+            if path.is_file():
+                digest = command(['git', 'hash-object', str(path)], project).strip()
+                record(state, events, 'draft-handoff', card_id, digest[:7],
+                       f'draft-handoff:{card_id}:{digest}')
         if prs is None or status != 'in-review' or not card.get('pr'):
             continue
         pr = prs[card['pr']]
