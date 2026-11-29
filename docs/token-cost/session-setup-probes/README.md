@@ -15,8 +15,13 @@ configuration file. Codex writes its
 normal rollout under its session directory. The script reads the first `token_count`
 event from that rollout.
 
-Codex does not report USD cost. The script bounds its observed usage with the
-highest published GPT-6.2 Sol rate and a 10% regional uplift. It stops if the
-model changes or the observed bound reaches $10. It cannot cap a Codex call
-before that call completes. Pass `--prior-spend-usd` to include earlier Claude
-probes in the limit. Each Claude call has `--max-budget-usd` at most $1.20.
+The default is three fresh runs per variant. The script reports the median,
+range, and each input count. Use `--repeats 2` when combining two new runs with
+an earlier run of the same command.
+
+Codex does not report USD cost. The script estimates its usage at the published
+GPT-6 Sol Standard rate with a 10% regional uplift. It stops when that estimate
+and Claude's reported spend reach $10. It cannot cap a Codex call before that
+call completes or verify the account's actual billing tier. Pass
+`--prior-spend-usd` and `--prior-codex-estimate-usd` to include earlier calls
+in the limit. Each Claude call has `--max-budget-usd` at most $1.20.

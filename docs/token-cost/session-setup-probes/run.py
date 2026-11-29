@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import re
+import statistics
 import subprocess
 import sys
 
@@ -93,7 +94,8 @@ def codex_first_call(thread_id):
 
 
 def run_codex(root, state_dir, config, variant):
-    args = ["codex", "exec", "--sandbox", "danger-full-access", "--json", "--add-dir", str(state_dir)]
+    args = ["codex", "exec", "--sandbox", "danger-full-access", "--model", "gpt-6-sol",
+            "--json", "--add-dir", str(state_dir)]
     args += codex_overrides(config, variant) + [PROMPT]
     env = dict(os.environ, TOWER_TASK="T101", TOWER_ROLE="implementor-T101")
     result = command(args, root, env)
@@ -138,17 +140,26 @@ def run_claude(root, main, sidecar, kind, variant, budget):
     usage = data["usage"]
     return {"input": sum(usage.get(key, 0) for key in
                           ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")),
-            "cost_usd": data["total_cost_usd"], "model": list(data.get("modelUsage", {}))}
+            "output": usage.get("output_tokens", 0), "cost_usd": data["total_cost_usd"],
+            "model": list(data.get("modelUsage", {}))}
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--case", choices=["all", "codex-implementor", "claude-implementor", "claude-orchestrator"], default="all")
     parser.add_argument("--variant")
+    parser.add_argument("--repeats", type=int, default=3)
     parser.add_argument("--prior-spend-usd", type=float, default=0)
+    parser.add_argument("--prior-codex-estimate-usd", type=float, default=0)
     args = parser.parse_args()
+    if args.repeats < 1:
+        parser.error("--repeats must be positive")
     if not 0 <= args.prior_spend_usd < 10:
         parser.error("--prior-spend-usd must be at least 0 and below 10")
+    if not 0 <= args.prior_codex_estimate_usd < 10:
+        parser.error("--prior-codex-estimate-usd must be at least 0 and below 10")
+    if args.prior_spend_usd + args.prior_codex_estimate_usd >= 10:
+        parser.error("prior measurement cost reaches $10")
     if args.variant:
         if args.case == "all":
             parser.error("--variant requires --case")
@@ -162,29 +173,40 @@ def main():
     config = Path.home() / ".codex" / "config.toml"
     cases = ["codex-implementor", "claude-implementor", "claude-orchestrator"] if args.case == "all" else [args.case]
     spent = args.prior_spend_usd
-    codex_upper_bound = 0.0
+    codex_estimate = args.prior_codex_estimate_usd
     for kind in cases:
         variants = CODEX_VARIANTS if kind == "codex-implementor" else CLAUDE_VARIANTS
         for variant in variants:
             if args.variant and variant != args.variant:
                 continue
-            if kind == "codex-implementor":
-                row = run_codex(root, state_dir, config, variant)
-                if row["model"] != "gpt-6.2-sol":
-                    raise RuntimeError("Codex model changed; update the published-price bound")
-                # Highest published GPT-6.2 Sol rate, plus 10% regional uplift.
-                codex_upper_bound += 1.1 * (row["input"] * 12 + row["output"] * 60) / 1_000_000
-                if spent + codex_upper_bound >= 10:
-                    raise RuntimeError("Published-price measurement bound reached $10")
-            else:
-                remaining = 10.0 - spent - codex_upper_bound
-                if remaining <= 0:
-                    raise RuntimeError("Claude measurement budget exhausted")
-                row = run_claude(root, main_checkout, sidecar, kind, variant, min(1.2, remaining))
-                spent += row["cost_usd"]
-            print(json.dumps({"kind": kind, "variant": variant, **row}), flush=True)
+            samples = []
+            for repeat in range(args.repeats):
+                if kind == "codex-implementor":
+                    row = run_codex(root, state_dir, config, variant)
+                    if row["model"] != "gpt-6-sol":
+                        raise RuntimeError("Codex probe used a different model")
+                    # GPT-6 Sol Standard list rate with 10% regional uplift.
+                    codex_estimate += 1.1 * (row["input"] * 2 + row["output"] * 10) / 1_000_000
+                else:
+                    remaining = 10.0 - spent - codex_estimate
+                    if remaining <= 0:
+                        raise RuntimeError("Estimated measurement budget exhausted")
+                    row = run_claude(root, main_checkout, sidecar, kind, variant, min(1.2, remaining))
+                    spent += row["cost_usd"]
+                if spent + codex_estimate >= 10:
+                    raise RuntimeError("Estimated measurement budget reached $10")
+                samples.append(row)
+            inputs = [row["input"] for row in samples]
+            print(json.dumps({"kind": kind, "variant": variant, "inputs": inputs,
+                              "median_input": statistics.median(inputs),
+                              "range": [min(inputs), max(inputs)],
+                              "models": sorted({model for row in samples
+                                                for model in (row["model"] if isinstance(row["model"], list)
+                                                              else [row["model"]])}),
+                              "cost_usd": sum(row.get("cost_usd", 0) for row in samples),
+                              "output": sum(row.get("output", 0) for row in samples)}), flush=True)
     print(json.dumps({"claude_spend_usd_including_prior": round(spent, 6),
-                      "codex_published_price_upper_usd": round(codex_upper_bound, 6)}))
+                      "codex_standard_price_estimate_usd": round(codex_estimate, 6)}))
 
 
 if __name__ == "__main__":
