@@ -114,8 +114,10 @@ the handoff, and only then set the card `merged` and ingest it. When you cannot 
 that the implementor stopped, leave `in-review` and avoid racing its finalization.
 During a watch, when a PR merges and its card is not `merged`, `tower-watch` sends the
 merge wake once and reports `wake\t<id>\t<code or pending>`.
-`pending` means a wake is stored. Run `tower agents`. If the implementor's role has a
-live owner, wait for finalization; otherwise follow the code-3 recovery rule below.
+`pending` means a message is stored. The stored-message rule also applies to a listed
+implementor inbox message: run `tower agents`. If the role has a live owner, wait for
+finalization and notify the owner if it does not finalize. Otherwise follow the code-3
+recovery rule below.
 A second wake costs one implementor turn. Finalizing the handoff is idempotent.
 On code 0, the wake adapter received the message; wait for the implementor to finalize.
 On code 4, or code 1 after a delivery attempt, the role has a live owner that was not
@@ -165,7 +167,8 @@ rounds, and `PROTOCOL.md` has the record format.
 5. *Record.* Write `reviews/<id>/fix-<N>.md`, with N from 1, in the format in `PROTOCOL.md`.
    Add it with `git add`, then commit it with a `tower:` message and `git commit --only`.
 6. *Outcome.* `clean` means no critical or important finding. Suggestions are recorded and
-   do not block. On `changes`, add a `## Corrections` entry to the card that names the
+   do not block. On `clean`, apply the merge gate now if all checks of that head passed.
+   On `changes`, add a `## Corrections` entry to the card that names the
    record, and message the implementor by the route in "Correct in-flight work" below. After
    its new commits, the next fix check starts from this record's `reviewed_commit`. When that
    route reaches no live session (a Codex or `--headless` implementor, or a session that has
@@ -175,9 +178,10 @@ rounds, and `PROTOCOL.md` has the record format.
    the third returns `changes`, run `tower-notify` and run no more fix checks for that PR.
    Do the same when a fix check returns `changes` on a finding that the implementor already
    rejected. The merge gate notice then names that finding and the rejection.
-8. *Merge gate.* At the merge gate, name the record or the round that reviewed the head. A PR
-   whose head is not reviewed is not ready to merge, and the notice says so. Before a merge,
-   read the PR's reviews and comments. An unanswered owner change request blocks the merge.
+8. *Merge gate.* At the merge gate, first read the PR's reviews and comments. Apply the
+   `pr-activity` duty to an unanswered owner change request and block the merge. Name the
+   record or the round that reviewed the head. A PR whose head is not reviewed is not ready
+   to merge, and the notice says so.
 
 **Confirm card sizing once.** If `.tower/card-sizing.md` has `confirmed: no`, settle it
 before writing any draft card. First look for an existing size instruction in the project's
@@ -323,7 +327,7 @@ defer a normal watcher start until after reconciliation. Follow the lock or erro
 if the seed exits 4, 1, or 2. At every session start, check each `in-review` card with
 `gh pr view <pr> --json state,headRefOid,statusCheckRollup`. For a merged PR whose card is
 not `merged`, first run `tower inbox --role implementor-<id>`. If it lists a message, follow
-the stored-wake rule above. Otherwise send the merge wake once with
+the stored-message rule above. Otherwise send the merge wake once with
 `tower send implementor-<id> "PR <url> merged. Finalize your handoff per the tower-implementor skill."`
 and follow the merge-wake exit rules above. This is the only case where the orchestrator
 sends the wake itself. For a closed PR, follow the `pr-closed` duty below. For an open PR,
@@ -347,9 +351,10 @@ session's one background command. When it exits 0, act on each tab-separated eve
 - `pr-activity`: read the new review or comment. Write an owner's change request into
   the card's `## Corrections` and message the implementor. Weigh any other reviewer's
   comment against the card like a fix-check finding.
-- `draft-handoff`: run the fix-check rule for an `in-review` card's first draft or answer
-  line. An `in-flight` card needs no action; the `blocked` event handles a blocked card.
-- `wake`: on `pending`, follow the stored-wake rule above; on a non-zero code, follow the
+- `draft-handoff`: read the card's current status. For `blocked`, run the blocked duty.
+  For `in-review`, run the fix-check rule for a first draft or answer line. An `in-flight`
+  card needs no action.
+- `wake`: on `pending`, follow the stored-message rule above; on a non-zero code, follow the
   merge-wake exit rules above.
 - `merged` or `handoff`: run the ingest duty.
 - `comment`: read it against the current card.
@@ -357,6 +362,7 @@ session's one background command. When it exits 0, act on each tab-separated eve
 
 After every watcher exit, read the handoff of each card waiting for an answer to a
 `changes` record. If its `- fix-<N> answer:` line is present, run the fix-check rule.
+Read the handoff of each `blocked` card whose block you have not answered.
 Extend the draft frontier when it is thinner than 2-3 decision-complete cards per branch.
 Finalize prompts for owner-approved `ready` cards whose dependencies merged. Notify only
 at HITL gates.
