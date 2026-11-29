@@ -18,6 +18,7 @@ repo-wide.
 ```
 .tower/
   design.md            living design doc, edited only by the orchestrator
+  design-archive.md    older design material, kept outside the rehydration ritual
   learnings.md         curated lessons, path-scoped, selected per card at dispatch
   learnings-archive.md retired lessons, out of every prompt, kept for provenance
   card-sizing.md       card-size limits for this project, confirmed once by the owner
@@ -258,6 +259,17 @@ because a calendar review never happens. Retirement moves the entry to
 `learnings-archive.md` with a reason and the retiring task id: out of every prompt, still
 greppable, and recoverable without archaeology.
 
+**design.md budget.** The orchestrator keeps `.tower/design.md` at or below 40960 bytes,
+measured with `wc -c .tower/design.md`. During an ingest or a flush, check the budget after
+editing it. If it is over budget, move answered questions from "Open questions" first,
+struck-through (superseded) entries from "Key decisions" second, then dated log sections
+oldest first, until it is within budget. Before moving a log section, copy every decision
+still in force from it into "Key decisions" as one line naming the date and section title.
+Nothing is deleted. At the first move, create `.tower/design-archive.md` next to
+`design.md`. The archive is append-only: each move appends one
+`## Archived <YYYY-MM-DD> from design.md` heading followed by the moved text unchanged.
+Commit the move with the edit, using a `tower:` message.
+
 **When to prune — events, never a schedule.** Three triggers, all during ingest: a
 `design.md` change re-checks the entries scoped to the paths it touched; a handoff
 reporting an entry wrong or violated fixes or retires it that same pass; crossing the
@@ -390,7 +402,8 @@ Orchestrator rehydration ritual, in order: register in `.tower/orchestrator` wit
 apply), all cards with status other than `merged`, `learnings.md`, and every handoff listed
 by `tower-handoffs`, plus blocked handoffs. After that the session is the orchestrator, regardless of which session
 it is or which vendor runs it — the registration is the one step that names a specific
-session, which is why retiring the role deletes it.
+session, which is why retiring the role deletes it. Search `design-archive.md` with `grep`
+when a question needs history.
 
 ## Tracks — `tracks/<name>.md`
 
