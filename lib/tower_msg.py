@@ -47,16 +47,43 @@ REDELIVERY = re.compile(r'(?m)^redelivery: (\d+)$')
 ADAPTERS = {
     'codex': {
         'qualifies': lambda record: bool(record['thread']),
-        'command': lambda record, text: ['codex', 'queue', '--thread', record['thread'], '--message', text],
+        'command': lambda record, text: [find_codex_binary(), 'queue', '--thread', record['thread'],
+                                         '--message', text],
         'name': 'Codex',
         'retry': {
             'trigger': 'cannot queue through an embedded app server while a local app-server daemon is running',
-            'command': lambda record, text: ['codex', 'queue', '--remote', 'unix://', '--thread', record['thread'],
-                                             '--message', text],
+            'command': lambda record, text: [find_codex_binary(), 'queue', '--remote', 'unix://',
+                                             '--thread', record['thread'], '--message', text],
             'label': 'retry with --remote unix://',
         },
     },
 }
+
+
+def find_codex_binary():
+    home = Path.home()
+    for entry in os.environ.get('PATH', '').split(os.pathsep):
+        if not entry:
+            continue
+        directory = Path(entry)
+        parent = directory.parent
+        if (directory.name == 'bin' and parent.parent == home
+                and (parent.name in ('.superset', '.paradev')
+                     or parent.name.startswith(('.superset-', '.paradev-')))):
+            continue
+        candidate = directory / 'codex'
+        if not candidate.is_file() or not os.access(candidate, os.X_OK):
+            continue
+        try:
+            with candidate.open('rb') as stream:
+                first = stream.readline(256)
+                second = stream.readline(256) if first.endswith(b'\n') else b''
+        except OSError:
+            continue
+        if second.startswith(b'# Superset agent-wrapper'):
+            continue
+        return str(candidate)
+    raise ValueError('Codex binary not found on PATH outside Superset and Paradev wrappers')
 
 
 def git(project, *args):

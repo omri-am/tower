@@ -334,6 +334,63 @@ with (lock / 'session').open('w+') as stream:
         stub.chmod(0o755)
         argv_file = base / (mode + '-argv')
         env.update(PATH=str(stub_dir) + os.pathsep + env['PATH'], CODEX_ARGS=str(argv_file))
+        fake_home = base / (mode + '-home')
+        wrapper_dirs = [fake_home / name / 'bin' for name in
+                        ('.superset', '.superset-test', '.paradev', '.paradev-test')]
+        wrapper_dirs.append(base / (mode + '-marked-bin'))
+        real_dir = base / (mode + '-real-bin')
+        real_dir.mkdir()
+        real = real_dir / 'codex'
+        real.write_text('#!/bin/bash\n'
+                        'for arg in "$@"; do\n'
+                        '  if [ "$arg" = --dangerously-bypass-hook-trust ]; then\n'
+                        '    echo "wrapper injected unsupported flag" >&2\n'
+                        '    exit 9\n'
+                        '  fi\n'
+                        'done\n'
+                        'printf "%s\\0" "$@" > "$CODEX_ARGS"\n')
+        real.chmod(0o755)
+        wrapper_called = base / (mode + '-wrapper-called')
+        for directory in wrapper_dirs:
+            directory.mkdir(parents=True)
+            wrapper = directory / 'codex'
+            wrapper.write_text('#!/bin/bash\n# Superset agent-wrapper test\n'
+                               ': > "$CODEX_WRAPPER_CALLED"\n'
+                               'exec "$CODEX_REAL" "$@" --dangerously-bypass-hook-trust\n')
+            wrapper.chmod(0o755)
+        support_paths = [path for path in env['PATH'].split(os.pathsep)
+                         if path and not (Path(path) / 'codex').exists()]
+        wrapper_paths = os.pathsep.join(map(str, wrapper_dirs))
+        wrapper_env = dict(env, HOME=str(fake_home), CODEX_REAL=str(real),
+                           CODEX_WRAPPER_CALLED=str(wrapper_called), CODEX_EXIT='0',
+                           PATH=wrapper_paths + os.pathsep + str(real_dir) + os.pathsep
+                           + os.pathsep.join(support_paths))
+        wrapper_role = 'wrapper-check'
+        owner = subprocess.Popen([str(root / 'bin/tower-register'), wrapper_role, '--vendor', 'codex',
+                                  '--thread', 'wrapper-thread'], cwd=project, env=wrapper_env,
+                                 text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        try:
+            assert len(owner.stdout.readline().strip()) == 32
+            argv_file.unlink(missing_ok=True)
+            result = subprocess.run([str(root / 'bin/tower'), 'send', wrapper_role, 'real binary'],
+                                    cwd=project, env=wrapper_env, text=True, capture_output=True)
+            assert result.returncode == 0, ('real binary delivery', result.returncode, result.stderr)
+            assert not wrapper_called.exists(), 'wrapper ran before real binary'
+            assert argv_file.read_bytes().decode().split('\0')[:4] == [
+                'queue', '--thread', 'wrapper-thread', '--message']
+            tower(project, 'inbox', '--role', wrapper_role, 'ack', result.stdout.strip())
+
+            argv_file.unlink()
+            wrapper_env['PATH'] = wrapper_paths + os.pathsep + os.pathsep.join(support_paths)
+            result = subprocess.run([str(root / 'bin/tower'), 'send', wrapper_role, 'no real binary'],
+                                    cwd=project, env=wrapper_env, text=True, capture_output=True)
+            assert result.returncode == 1 and 'Traceback' not in result.stderr, result.stderr
+            assert 'Codex binary not found on PATH outside Superset and Paradev wrappers' in result.stderr
+            assert not wrapper_called.exists() and not argv_file.exists(), 'wrapper ran without real binary'
+            tower(project, 'inbox', '--role', wrapper_role, 'ack', result.stdout.strip())
+        finally:
+            owner.terminate()
+            owner.communicate(timeout=5)
         for role, vendor, thread, code in (('native', 'codex', 'exact session name', 0),
                                            ('failing', 'codex', 'thread-id', 1),
                                            ('unset', 'codex', '', 4), ('claude', 'claude', 'thread-id', 4)):
