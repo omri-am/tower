@@ -361,6 +361,7 @@ with (lock / 'session').open('w+') as stream:
         stub_dir.mkdir()
         stub = stub_dir / 'codex'
         stub.write_text('#!/bin/bash\nprintf "%s\\0" "$@" > "$CODEX_ARGS"\n'
+                        'if [ -n "${CODEX_CALLS:-}" ]; then printf "%s\\0" "$@" >> "$CODEX_CALLS"; fi\n'
                         'cat "$CODEX_CLAIM_DIR"/*.claim > "$CODEX_CLAIMS"\n'
                         'if [ -n "${CODEX_PID:-}" ]; then echo "$$" > "$CODEX_PID"; fi\n'
                         'if [ -n "${CODEX_BLOCK:-}" ]; then\n'
@@ -372,6 +373,119 @@ with (lock / 'session').open('w+') as stream:
         stub.chmod(0o755)
         argv_file = base / (mode + '-argv')
         env.update(PATH=str(stub_dir) + os.pathsep + env['PATH'], CODEX_ARGS=str(argv_file))
+        waiting_box = mailbox.parent / 'waiting-native'
+        waiting = [tower(project, 'send', 'waiting-native', body, code=3)
+                   for body in ('first waiting message', 'second waiting message')]
+        calls = base / (mode + '-waiting-calls')
+        waiting_env = dict(env, CODEX_EXIT='0', CODEX_CALLS=str(calls),
+                           CODEX_CLAIM_DIR=str(waiting_box / 'claimed'),
+                           CODEX_CLAIMS=str(base / (mode + '-waiting-claims')))
+        try:
+            result = subprocess.run([register, 'waiting-native', '--vendor', 'codex', '--thread', 't', '--detach'],
+                                    cwd=project, env=waiting_env, text=True, capture_output=True, timeout=5)
+            assert result.returncode == 0 and re.fullmatch(r'[0-9a-f]{32}', result.stdout.strip()), result
+            deadline = time.monotonic() + 5
+            while not all((waiting_box / 'submitted' / message_id).exists() for message_id in waiting) and time.monotonic() < deadline:
+                time.sleep(0.01)
+            assert {path.name for path in (waiting_box / 'submitted').glob('m-*')
+                    if not path.name.endswith('.submitted')} == set(waiting)
+            assert not list((waiting_box / 'queued').iterdir())
+            arguments = calls.read_bytes().decode().split('\0')[:-1]
+            assert len(arguments) == 10, arguments
+            for index, message_id in enumerate(sorted(waiting)):
+                expected = (waiting_box / 'submitted' / message_id).read_text().split('\n---\n', 1)[1]
+                assert arguments[index * 5:index * 5 + 5] == [
+                    'queue', '--thread', 't', '--message', expected]
+        finally:
+            subprocess.run([register, '--release', 'waiting-native'], cwd=project, env=env,
+                           text=True, capture_output=True, timeout=7)
+
+        blocked_box = mailbox.parent / 'waiting-blocked'
+        blocked = tower(project, 'send', 'waiting-blocked', 'wait for release', code=3)
+        marker, release = base / (mode + '-registration-blocked'), base / (mode + '-registration-release')
+        blocked_env = dict(env, CODEX_EXIT='0', CODEX_BLOCK=str(marker), CODEX_RELEASE=str(release),
+                           CODEX_CLAIM_DIR=str(blocked_box / 'claimed'),
+                           CODEX_CLAIMS=str(base / (mode + '-blocked-claims')))
+        try:
+            result = subprocess.run([register, 'waiting-blocked', '--vendor', 'codex', '--thread', 't', '--detach'],
+                                    cwd=project, env=blocked_env, text=True, capture_output=True, timeout=5)
+            assert result.returncode == 0 and re.fullmatch(r'[0-9a-f]{32}', result.stdout.strip()), result
+            deadline = time.monotonic() + 5
+            while not marker.exists() and time.monotonic() < deadline:
+                time.sleep(0.01)
+            assert marker.exists() and (blocked_box / 'claimed' / blocked).is_file()
+            assert 'waiting-blocked\tcodex\tlive\twake:native' in tower(project, 'agents')
+        finally:
+            release.touch()
+            deadline = time.monotonic() + 5
+            while not (blocked_box / 'submitted' / blocked).exists() and time.monotonic() < deadline:
+                time.sleep(0.01)
+            subprocess.run([register, '--release', 'waiting-blocked'], cwd=project, env=env,
+                           text=True, capture_output=True, timeout=7)
+        assert (blocked_box / 'submitted' / blocked).is_file()
+
+        failing_box = mailbox.parent / 'waiting-failure'
+        failed_message = tower(project, 'send', 'waiting-failure', 'failure on registration', code=3)
+        failing_env = dict(env, CODEX_EXIT='9', CODEX_CLAIM_DIR=str(failing_box / 'claimed'),
+                           CODEX_CLAIMS=str(base / (mode + '-failure-claims')))
+        for attempt in range(1, 4):
+            result = subprocess.run([register, 'waiting-failure', '--vendor', 'codex', '--thread', 't', '--detach'],
+                                    cwd=project, env=failing_env, text=True, capture_output=True, timeout=5)
+            try:
+                assert result.returncode == 0 and re.fullmatch(r'[0-9a-f]{32}', result.stdout.strip()), result
+                assert 'waiting-failure\tcodex\tlive\twake:native' in tower(project, 'agents')
+                destination = 'undeliverable' if attempt == 3 else 'queued'
+                stored_path = failing_box / destination / failed_message
+                deadline = time.monotonic() + 5
+                while (not stored_path.exists() or
+                       f'redelivery: {attempt}' not in stored_path.read_text()) and time.monotonic() < deadline:
+                    time.sleep(0.01)
+                assert f'redelivery: {attempt}' in stored_path.read_text()
+                while (not (failing_box / 'delivery.log').exists() or
+                       len([line for line in (failing_box / 'delivery.log').read_text().splitlines()
+                            if failed_message in line]) < attempt) and time.monotonic() < deadline:
+                    time.sleep(0.01)
+                assert len([line for line in (failing_box / 'delivery.log').read_text().splitlines()
+                            if failed_message in line]) == attempt
+            finally:
+                subprocess.run([register, '--release', 'waiting-failure'], cwd=project, env=env,
+                               text=True, capture_output=True, timeout=7)
+
+        for role, vendor, thread in (('waiting-claude', 'claude', 't'), ('waiting-no-thread', 'codex', '')):
+            pending = tower(project, 'send', role, 'no native adapter', code=3)
+            argv_file.unlink(missing_ok=True)
+            command = [register, role, '--vendor', vendor, '--detach']
+            if thread:
+                command += ['--thread', thread]
+            try:
+                result = subprocess.run(command, cwd=project, env=env, text=True,
+                                        capture_output=True, timeout=5)
+                assert result.returncode == 0, result.stderr
+                assert (mailbox.parent / role / 'queued' / pending).is_file() and not argv_file.exists()
+            finally:
+                subprocess.run([register, '--release', role], cwd=project, env=env,
+                               text=True, capture_output=True, timeout=7)
+
+        recovered_box = mailbox.parent / 'waiting-recovery'
+        recovered = tower(project, 'send', 'waiting-recovery', 'recover earlier claim', code=3)
+        (recovered_box / 'queued' / recovered).rename(recovered_box / 'claimed' / recovered)
+        (recovered_box / 'claimed' / (recovered + '.claim')).write_text(
+            f'claimant=earlier-session\nat={datetime.now(timezone.utc).isoformat()}\n')
+        recovery_env = dict(env, CODEX_EXIT='0', CODEX_CLAIM_DIR=str(recovered_box / 'claimed'),
+                            CODEX_CLAIMS=str(base / (mode + '-recovery-claims')))
+        try:
+            result = subprocess.run([register, 'waiting-recovery', '--vendor', 'codex', '--thread', 't', '--detach'],
+                                    cwd=project, env=recovery_env, text=True, capture_output=True, timeout=5)
+            assert result.returncode == 0, result.stderr
+            deadline = time.monotonic() + 5
+            while not (recovered_box / 'submitted' / recovered).exists() and time.monotonic() < deadline:
+                time.sleep(0.01)
+            stored = (recovered_box / 'submitted' / recovered).read_text()
+            assert 'redelivery: 1' in stored and '; possibly a duplicate]' in stored
+            assert f'{recovered} exit=75 abandoned claim recovered' in (recovered_box / 'delivery.log').read_text()
+        finally:
+            subprocess.run([register, '--release', 'waiting-recovery'], cwd=project, env=env,
+                           text=True, capture_output=True, timeout=7)
         fake_home = base / (mode + '-home')
         wrapper_dirs = [fake_home / name / 'bin' for name in
                         ('.superset', '.superset-test', '.paradev', '.paradev-test')]
@@ -860,6 +974,7 @@ time.sleep(10)
                         assert result.returncode == 0, ('own message delivery exit', result.returncode)
                         assert (box / 'submitted' / result.stdout.strip()).is_file()
                         assert (box / 'queued' / nul).is_file() and not list((box / 'claimed').iterdir())
+                        tower(project, 'inbox', '--role', role, 'ack', nul)
                         marker, release = base / (mode + '-killed-running'), base / (mode + '-killed-release')
                         sender = subprocess.Popen([sys.executable, str(root / 'lib/tower_msg.py'),
                                                    'send', role, 'killed mid-delivery'], cwd=project,

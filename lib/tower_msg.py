@@ -378,6 +378,16 @@ def deliver(directory, role, message_id, timeout=DELIVERY_TIMEOUT):
         return 1
 
 
+def deliver_waiting_messages(role):
+    directory = mailbox(role)
+    with (directory / 'delivery.lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        record = live_record(role)
+        recover_abandoned_claims(directory, record)
+        if adapter_for(record) is not None:
+            deliver_queued(directory, role, record, DELIVERY_TIMEOUT)
+
+
 def run_adapter_command(argv, timeout):
     command = [sys.executable, '-I', '-c', DELIVERY_WRAPPER, str(timeout), *argv]
     started = time.monotonic()
