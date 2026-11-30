@@ -151,6 +151,42 @@ with tempfile.TemporaryDirectory() as scratch:
         assert not (mailbox / 'queued' / message).exists()
         assert (mailbox / 'acknowledged' / message).exists()
         assert tower(worktree, 'inbox', 'read', message) == first
+        inbox_states = ('queued', 'claimed', 'submitted', 'undeliverable')
+        state_ids = {inbox_state: 'm-20000101T000000Z-' + str(index) * 32
+                     for index, inbox_state in enumerate(inbox_states, 1)}
+        extra_queued_id = 'm-20000101T000000Z-' + '9' * 32
+        (mailbox / 'queued' / extra_queued_id).write_text('later queued message\n')
+        for inbox_state, message_id in state_ids.items():
+            (mailbox / inbox_state / message_id).write_text(f'{inbox_state} message\n')
+        assert tower(worktree, 'inbox', 'read', state_ids['claimed']) == 'claimed message'
+        assert tower(worktree, 'inbox', 'read', state_ids['undeliverable']) == 'undeliverable message'
+        listed = tower(worktree, 'inbox', 'list', '--all').splitlines()
+        assert listed == [f'queued\t{state_ids["queued"]}', f'queued\t{extra_queued_id}',
+                          *(f'{inbox_state}\t{state_ids[inbox_state]}' for inbox_state in inbox_states[1:])]
+        assert tower(worktree, 'inbox', 'list').splitlines() == [state_ids['queued'], state_ids['submitted'],
+                                                               extra_queued_id]
+        (mailbox / 'queued' / extra_queued_id).unlink()
+        for inbox_state in inbox_states:
+            (mailbox / inbox_state / state_ids[inbox_state]).unlink()
+        assert tower(worktree, 'inbox', 'list', '--all') == ''
+        for inbox_state in ('claimed', 'undeliverable'):
+            (mailbox / inbox_state / state_ids[inbox_state]).write_text(f'{inbox_state} message\n')
+        assert tower(worktree, 'inbox', 'list') == ''
+        result = subprocess.run([str(root / 'bin/tower'), 'inbox', 'list', '--wait', '1'],
+                                cwd=worktree, env=env, text=True, capture_output=True)
+        assert result.returncode == 1 and 'timeout waiting for a message' in result.stderr
+        for operation in (('list', '--wait', '1'), ('read', state_ids['claimed']),
+                          ('ack', state_ids['undeliverable']), ('read',)):
+            result = subprocess.run([str(root / 'bin/tower'), 'inbox', '--all', *operation],
+                                    cwd=worktree, env=env, text=True, capture_output=True)
+            assert result.returncode == 2 and '--all requires list and cannot be combined with --wait' in result.stderr
+        for operation in (('read', 'm-20000101T000000Z-' + '0' * 32),
+                          ('ack', state_ids['undeliverable'])):
+            result = subprocess.run([str(root / 'bin/tower'), 'inbox', *operation],
+                                    cwd=worktree, env=env, text=True, capture_output=True)
+            assert result.returncode == 1 and f'not-found: {operation[1]}' in result.stderr
+        for inbox_state in ('claimed', 'undeliverable'):
+            (mailbox / inbox_state / state_ids[inbox_state]).unlink()
         tower(project, 'inbox', 'ack', 'm-20000101T000000Z-' + '0' * 32, code=1)
         tower(worktree, 'inbox', '--wait', '0.1', code=1)
         waiter = subprocess.Popen([str(root / 'bin/tower-inbox'), '--wait', '5'], cwd=worktree, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
@@ -468,7 +504,7 @@ with (lock / 'session').open('w+') as stream:
                         assert set(tower(worktree, 'inbox', '--role', role, 'list').splitlines()) == {second, third}
                         result = subprocess.run([str(root / 'bin/tower'), 'inbox', '--role', role, 'read', message],
                                                 cwd=project, env=env, text=True, capture_output=True)
-                        assert result.returncode == 1 and f'not-found: {message}' in result.stderr
+                        assert result.returncode == 0 and result.stdout == stored and not result.stderr
                         assert retired.read_text() == stored
                         assert [line for line in (box / 'delivery.log').read_text().splitlines() if message in line] == failures
                         with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
