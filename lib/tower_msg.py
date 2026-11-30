@@ -516,11 +516,15 @@ def main():
         parser.add_argument('text', help='message text, or - to read stdin')
     else:
         parser.add_argument('--role')
-        parser.add_argument('--wait', nargs='?', const='inf', metavar='SECONDS')
+        parser.add_argument('--wait', nargs='?', const=float('inf'), type=float, metavar='SECONDS')
         parser.add_argument('--all', action='store_true')
         parser.add_argument('operation', nargs='?', default='list', choices=('list', 'read', 'ack'))
         parser.add_argument('id', nargs='?')
-    args = parser.parse_intermixed_args(sys.argv[2:])
+    arguments = sys.argv[2:]
+    if command != 'send' and '--all' in arguments and any(
+            argument == '--wait' or argument.startswith('--wait=') for argument in arguments):
+        parser.error('--all requires list and cannot be combined with --wait')
+    args = parser.parse_intermixed_args(arguments)
     if command == 'send':
         if args.reply_to is not None:
             validate_id(args.reply_to)
@@ -532,11 +536,6 @@ def main():
         parser.error('--all requires list and cannot be combined with --wait')
     if (args.operation == 'list') != (args.id is None):
         parser.error('read and ack require an id; list does not take one')
-    if args.wait is not None:
-        try:
-            args.wait = float(args.wait)
-        except ValueError:
-            parser.error(f'argument --wait: invalid float value: {args.wait!r}')
     if args.wait is not None and (args.operation != 'list' or math.isnan(args.wait) or args.wait < 0):
         parser.error('--wait requires list and a nonnegative timeout')
     if args.role is None:

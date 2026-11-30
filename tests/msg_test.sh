@@ -175,7 +175,9 @@ with tempfile.TemporaryDirectory() as scratch:
         result = subprocess.run([str(root / 'bin/tower'), 'inbox', 'list', '--wait', '1'],
                                 cwd=worktree, env=env, text=True, capture_output=True)
         assert result.returncode == 1 and 'timeout waiting for a message' in result.stderr
-        for operation in (('list', '--wait', '1'), ('--wait', 'list'), ('read', state_ids['claimed']),
+        for operation in (('list', '--wait', '1'), ('--wait', 'list'),
+                          ('--wait', 'read', state_ids['claimed']),
+                          ('--wait=read', 'read', state_ids['claimed']), ('read', state_ids['claimed']),
                           ('ack', state_ids['undeliverable']), ('read',)):
             result = subprocess.run([str(root / 'bin/tower'), 'inbox', '--all', *operation],
                                     cwd=worktree, env=env, text=True, capture_output=True)
