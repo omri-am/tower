@@ -351,9 +351,10 @@ session's one background command. When it exits 0, act on each tab-separated eve
 - `pr-activity`: read the new review or comment. Write an owner's change request into
   the card's `## Corrections` and message the implementor. Weigh any other reviewer's
   comment against the card like a fix-check finding.
-- `draft-handoff`: read the card's current status. For `blocked`, run the blocked duty.
-  For `in-review`, run the fix-check rule for a first draft or answer line. An `in-flight`
-  card needs no action.
+- `draft-handoff`: read the card's current status. For `blocked`, run the `blocked` event duty.
+  For `in-review`, run the fix-check rule for a first draft or answer line. If the head is
+  reviewed and all checks of that head passed, apply the merge gate. An `in-flight` card
+  needs no action.
 - `wake`: on `pending`, follow the stored-message rule above; on a non-zero code, follow the
   merge-wake exit rules above.
 - `merged` or `handoff`: run the ingest duty.
