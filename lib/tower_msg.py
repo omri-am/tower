@@ -308,7 +308,7 @@ def validate_id(message_id):
 
 def read(directory, message_id):
     validate_id(message_id)
-    for state in ('queued', 'submitted', 'acknowledged'):
+    for state in ('queued', 'submitted', 'claimed', 'undeliverable', 'acknowledged'):
         try:
             return (directory / state / message_id).read_text(encoding='utf-8')
         except FileNotFoundError:
@@ -330,7 +330,11 @@ def acknowledge(directory, message_id):
     raise ValueError(f'not-found: {message_id}')
 
 
-def list_messages(directory, timeout):
+def list_messages(directory, timeout, all_states=False):
+    if all_states:
+        states = ('queued', 'claimed', 'submitted', 'undeliverable')
+        return '\n'.join(f'{state}\t{message_id}' for state in states
+                         for message_id in message_ids(directory, (state,)))
     deadline = None if timeout is None else time.monotonic() + timeout
     while True:
         messages = message_ids(directory, ('queued', 'submitted'))
@@ -513,9 +517,14 @@ def main():
     else:
         parser.add_argument('--role')
         parser.add_argument('--wait', nargs='?', const=float('inf'), type=float, metavar='SECONDS')
+        parser.add_argument('--all', action='store_true')
         parser.add_argument('operation', nargs='?', default='list', choices=('list', 'read', 'ack'))
         parser.add_argument('id', nargs='?')
-    args = parser.parse_intermixed_args(sys.argv[2:])
+    arguments = sys.argv[2:]
+    if command != 'send' and '--all' in arguments and any(
+            argument == '--wait' or argument.startswith('--wait=') for argument in arguments):
+        parser.error('--all requires list and cannot be combined with --wait')
+    args = parser.parse_intermixed_args(arguments)
     if command == 'send':
         if args.reply_to is not None:
             validate_id(args.reply_to)
@@ -523,6 +532,8 @@ def main():
         message_id = publish(directory, args.role, sys.stdin.read() if args.text == '-' else args.text, args.reply_to)
         print(message_id, flush=True)
         return deliver(directory, args.role, message_id)
+    if args.all and (args.operation != 'list' or args.wait is not None):
+        parser.error('--all requires list and cannot be combined with --wait')
     if (args.operation == 'list') != (args.id is None):
         parser.error('read and ack require an id; list does not take one')
     if args.wait is not None and (args.operation != 'list' or math.isnan(args.wait) or args.wait < 0):
@@ -537,7 +548,7 @@ def main():
     elif args.operation == 'ack':
         print(acknowledge(directory, args.id))
     else:
-        result = list_messages(directory, args.wait)
+        result = list_messages(directory, args.wait, args.all)
         if result:
             print(result)
 
