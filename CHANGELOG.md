@@ -5,6 +5,32 @@ what the version gives them.
 
 ## Unreleased
 
+## v0.13.0 — 2026-11-30
+
+- Add `tower usage` reports for card and orchestrator session tokens, time, and coordination share.
+
+- Record each Claude orchestrator session during the rehydration ritual so `tower usage` can report its tokens and context window.
+
+- Allow `tower-orchestrate` to set a Claude compaction window with `TOWER_ORCH_CONTEXT_LIMIT`, mark its session as the orchestrator, and record the effective window in `tower usage`.
+
+- Add orchestrator-only compaction hooks that keep conversation state in the summary and restore tower state after compaction.
+
+- Fix `tower usage` status hours for lower-case card filenames and renames from another card ID.
+
+- `tower-watch --until-event` reports durable card, handoff, comment, mailbox and PR events; loop mode keeps merge notifications and callbacks.
+
+- Keep the living design doc within 40960 bytes and preserve older material in an append-only archive.
+
+- `tower-watch` sends one merge wake for each in-review PR merge, reports the send result, and supports `--no-merge-wake`.
+
+- The orchestrator skill waits for `tower-watch` events and reconciles PRs at each session
+  start. It handles repeated blocks, checks review answers, and applies the merge gate after
+  a clean fix check. It delegates wide reads and uses watcher-based fallback ticks.
+
+- Report draft handoff file changes for in-flight, in-review and blocked cards through `tower-watch`.
+
+- `tower-watch` now reports every transition into `blocked`, `in-review`, or `merged`, including repeated transitions after a card returns to another status.
+
 ## v0.12.0 — 2026-11-24
 
 - Tracks replace territories. A track is a workstream: a charter at `.tower/tracks/<name>.md`
