@@ -48,6 +48,10 @@ def hold_role(report=None):
                 os.close(null)
             os.write(report, ('ok:' + session).encode())
             os.close(report)
+        try:
+            tower_msg.deliver_waiting_messages(args.role)
+        except (OSError, ValueError, subprocess.CalledProcessError) as error:
+            print(f'tower-register: {error}', file=sys.stderr)
         while True:
             signal.pause()
     finally:
