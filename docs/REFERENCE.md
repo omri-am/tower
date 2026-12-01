@@ -16,6 +16,8 @@ Existing hyphenated names remain supported. Bootstrap once after upgrading to li
 | Command | Run by | What it does |
 | --- | --- | --- |
 | `tower-init [--sidecar] [dir]` | you, once | Scaffolds `.tower/` and commits it |
+| `tower-bootstrap` | you, once | Installs the shim in `TOWER_LIBEXEC_DIR` (default `~/.local/libexec`); links `tower` and every `tower-*` command as symlinks to the shim in `TOWER_BIN_DIR` (default `~/.local/bin`); records the checkout path in `tower-root` for a non-plugin install; prints the line to add to `PATH` when the directory is not on it |
+| `tower-shim` | tooling | Never run by name; it is the target of the command links, resolves the install, then runs the real command |
 | `tower new [--track <name>] "<title>"` | orchestrator | Atomically claims the next flat ID and creates a draft card, optionally assigned to a track, without committing |
 | `tower-orchestrate` | you | Opens the named orchestrator session and assumes the role |
 | `tower-dispatch <id>` | orchestrator | Creates the worktree, marks the card in-flight, launches the implementor |
@@ -323,6 +325,9 @@ are in [PROTOCOL.md](../PROTOCOL.md#project-discovery).
 
 | Variable | Default | Effect |
 | --- | --- | --- |
+| `TOWER_ROOT` | unset | First candidate when the shim resolves the install |
+| `TOWER_BIN_DIR` | `~/.local/bin` | Directory where bootstrap links the commands |
+| `TOWER_LIBEXEC_DIR` | `~/.local/libexec` | Directory where bootstrap installs the shim and records `tower-root` |
 | `TOWER_NO_VERSION_CHECK` | unset | `1` silences the update notice |
 | `TOWER_VERSION_CHECK_TTL` | `86400` | Seconds between update checks |
 | `TOWER_CARD_WIDTH` | terminal width, else `80` | Render width for `tower-card` (floor 46) |
@@ -332,6 +337,10 @@ are in [PROTOCOL.md](../PROTOCOL.md#project-discovery).
 | `TOWER_ORCH_CONTEXT_LIMIT` | unset | `tower-orchestrate` passes a value from 100000 to 1000000 to Claude Code as `--autocompact <tokens>`. For an orchestrator started by hand, put `--autocompact <tokens>` and `TOWER_ROLE=orchestrator` in its launch command. `CLAUDE_CODE_AUTO_COMPACT_WINDOW` overrides this value |
 | `TOWER_PROJECT_DIR` | unset | First link in the project-discovery chain |
 | `TOWER_NOTIFY_COMMAND` | unset | An executable that `tower-notify` runs with the title and the message, instead of a desktop notification |
+
+The shim resolves the install in this order: `TOWER_ROOT`, the plugin registry
+`~/.claude/plugins/installed_plugins.json`, the newest cached plugin version, the
+`tower-root` file beside the shim, then the checkout that holds the shim.
 
 ## Staying current
 
