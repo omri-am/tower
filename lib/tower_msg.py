@@ -167,12 +167,16 @@ def register(role, vendor, vendor_version='', thread=''):
     stream = (lock / 'session').open('a+')
     try:
         deadline = time.monotonic() + REGISTRATION_LOCK_WAIT
-        while time.monotonic() < deadline:
+        first_attempt = True
+        while first_attempt or time.monotonic() < deadline:
+            first_attempt = False
             try:
                 fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 break
             except BlockingIOError:
-                time.sleep(0.01)
+                remaining = deadline - time.monotonic()
+                if remaining > 0:
+                    time.sleep(min(0.01, remaining))
         else:
             entry = directory / (role + '.json')
             owner = json.loads(entry.read_text(encoding='utf-8')) if entry.is_file() else {}

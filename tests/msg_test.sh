@@ -365,6 +365,24 @@ else:
         (agents / (lock_role + '.json')).unlink()
         lock_file.unlink()
         lock_dir.rmdir()
+        delayed_start = """import runpy, sys
+module = runpy.run_path(sys.argv[1])
+clock = iter((0, 1))
+module['time'].monotonic = lambda: next(clock, 1)
+try:
+    session = module['register']('delayed-start', 'new')
+except ValueError as failure:
+    print(failure)
+    sys.exit(1)
+print(session)
+module['release']('delayed-start', session)
+"""
+        delayed = subprocess.run([sys.executable, '-c', delayed_start,
+                                  str(root / 'lib/tower_msg.py')], cwd=project, env=env,
+                                 text=True, capture_output=True, timeout=5)
+        assert delayed.returncode == 0 and 'Traceback' not in delayed.stderr, (
+            delayed.returncode, delayed.stdout, delayed.stderr)
+        assert re.fullmatch(r'[0-9a-f]{32}', delayed.stdout.strip()), delayed.stdout
 
         detached_pid = None
         try:
