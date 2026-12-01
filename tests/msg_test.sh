@@ -276,6 +276,17 @@ role = sys.argv[2]
 if sys.argv[3] == 'probe':
     print('live' if module['live_record'](role) else 'stale')
 else:
+    flock = module['fcntl'].flock
+    first_blocked = [False]
+    def report_blocked(stream, operation):
+        try:
+            return flock(stream, operation)
+        except BlockingIOError:
+            if not first_blocked[0]:
+                print('blocked', flush=True)
+                first_blocked[0] = True
+            raise
+    module['fcntl'].flock = report_blocked
     print('ready', flush=True)
     input()
     started = time.monotonic()
@@ -305,7 +316,7 @@ else:
                 holder.terminate()
                 holder.communicate(timeout=5)
 
-        for lock_type, seconds in (('LOCK_SH', 0.05), ('LOCK_EX', 5)):
+        for lock_type in ('LOCK_SH', 'LOCK_EX'):
             (agents / (lock_role + '.json')).write_text(json.dumps(dict(
                 role=lock_role, vendor='old', session='stale-session', pid=123, wake='none')))
             caller = subprocess.Popen([sys.executable, '-c', lock_caller,
@@ -313,10 +324,15 @@ else:
                                       cwd=project, env=env, text=True, stdin=subprocess.PIPE,
                                       stdout=subprocess.PIPE, stderr=subprocess.PIPE)
             assert caller.stdout.readline().strip() == 'ready', caller.stderr.read()
-            holder = held_lock(lock_type, seconds)
+            holder = held_lock(lock_type, 5)
             try:
                 caller.stdin.write('\n')
                 caller.stdin.flush()
+                assert caller.stdout.readline().strip() == 'blocked', 'registration did not contend for the lock'
+                if lock_type == 'LOCK_SH':
+                    time.sleep(0.05)
+                    holder.terminate()
+                    holder.wait(timeout=5)
                 output, error = caller.communicate(timeout=5)
                 if lock_type == 'LOCK_SH':
                     assert caller.returncode == 0 and re.fullmatch(r'[0-9a-f]{32}', output.strip()), (
@@ -327,6 +343,9 @@ else:
                     assert failure == f'role {lock_role} already owned by old pid 123', failure
                     assert 0.2 <= float(elapsed) <= 1, elapsed
             finally:
+                if caller.poll() is None:
+                    caller.kill()
+                    caller.communicate(timeout=5)
                 if holder.poll() is None:
                     holder.terminate()
                 holder.communicate(timeout=5)
