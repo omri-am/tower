@@ -287,6 +287,11 @@ else:
                 first_blocked[0] = True
             raise
     module['fcntl'].flock = report_blocked
+    if sys.argv[3] == 'late':
+        def pause_until_release(seconds):
+            print('sleeping', flush=True)
+            input()
+        module['time'].sleep = pause_until_release
     print('ready', flush=True)
     input()
     started = time.monotonic()
@@ -316,11 +321,12 @@ else:
                 holder.terminate()
                 holder.communicate(timeout=5)
 
-        for lock_type in ('LOCK_SH', 'LOCK_EX'):
+        for lock_type, attempt_type in (('LOCK_SH', 'quick'), ('LOCK_EX', 'held'),
+                                        ('LOCK_SH', 'late')):
             (agents / (lock_role + '.json')).write_text(json.dumps(dict(
                 role=lock_role, vendor='old', session='stale-session', pid=123, wake='none')))
             caller = subprocess.Popen([sys.executable, '-c', lock_caller,
-                                       str(root / 'lib/tower_msg.py'), lock_role, 'register'],
+                                       str(root / 'lib/tower_msg.py'), lock_role, attempt_type],
                                       cwd=project, env=env, text=True, stdin=subprocess.PIPE,
                                       stdout=subprocess.PIPE, stderr=subprocess.PIPE)
             assert caller.stdout.readline().strip() == 'ready', caller.stderr.read()
@@ -329,17 +335,24 @@ else:
                 caller.stdin.write('\n')
                 caller.stdin.flush()
                 assert caller.stdout.readline().strip() == 'blocked', 'registration did not contend for the lock'
-                if lock_type == 'LOCK_SH':
-                    time.sleep(0.05)
+                if attempt_type in ('quick', 'late'):
+                    if attempt_type == 'late':
+                        assert caller.stdout.readline().strip() == 'sleeping', 'registration did not retry'
+                        time.sleep(0.21)
+                    else:
+                        time.sleep(0.05)
                     holder.terminate()
                     holder.wait(timeout=5)
+                    if attempt_type == 'late':
+                        caller.stdin.write('\n')
+                        caller.stdin.flush()
                 output, error = caller.communicate(timeout=5)
-                if lock_type == 'LOCK_SH':
+                if attempt_type == 'quick':
                     assert caller.returncode == 0 and re.fullmatch(r'[0-9a-f]{32}', output.strip()), (
                         caller.returncode, error, output)
                 else:
+                    assert caller.returncode == 1 and 'Traceback' not in error, (caller.returncode, error, output)
                     elapsed, failure = output.strip().split('\t', 1)
-                    assert caller.returncode == 1 and 'Traceback' not in error, error
                     assert failure == f'role {lock_role} already owned by old pid 123', failure
                     assert 0.2 <= float(elapsed) <= 1, elapsed
             finally:
