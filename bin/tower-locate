@@ -50,14 +50,11 @@ START="$(cd "$FROM" && pwd)"
 CUR_TOP="" MAIN_TOP="" WT_LIST="" MAIN_BARE=0
 if GIT_ERR="$(git -C "$START" rev-parse --show-toplevel 2>&1 >/dev/null)"; then
   CUR_TOP="$(git -C "$START" rev-parse --show-toplevel)"
-  WT_ERR_FILE="$(mktemp)"
-  if ! WT_OUT="$(git -C "$START" worktree list --porcelain 2>"$WT_ERR_FILE")"; then
-    WT_OUT=""
-    WT_ERR="$(cat "$WT_ERR_FILE")"
+  if WT_ERR="$(git -C "$START" worktree list --porcelain 2>&1 >/dev/null)"; then
+    WT_LIST="$(git -C "$START" worktree list --porcelain 2>/dev/null | sed -n 's/^worktree //p' || true)"
+  else
     note "git worktree list failed in $START: ${WT_ERR%%$'\n'*}; worktree mapping skipped"
   fi
-  rm -f "$WT_ERR_FILE"
-  WT_LIST="$(printf '%s\n' "$WT_OUT" | sed -n 's/^worktree //p')"
   MAIN_TOP="${WT_LIST%%$'\n'*}"
   if [ -n "$MAIN_TOP" ] && [ "$(git -C "$MAIN_TOP" rev-parse --is-bare-repository 2>/dev/null || echo false)" = true ]; then
     MAIN_BARE=1
