@@ -256,6 +256,134 @@ with tempfile.TemporaryDirectory() as scratch:
         assert result.returncode == 1 and 'role must be a nonempty directory name, without path separators' in result.stderr
         env['TOWER_ROLE'] = 'reader'
         register = str(root / 'bin/tower-register')
+        agents = project / '.git/tower/root/agents'
+        lock_role = 'probe-overlap'
+        lock_dir = agents / (lock_role + '.lock')
+        lock_dir.mkdir(exist_ok=True)
+        lock_file = lock_dir / 'session'
+        lock_file.write_text('stale-session')
+        (agents / (lock_role + '.json')).write_text(json.dumps(dict(
+            role=lock_role, vendor='old', session='stale-session', pid=123, wake='none')))
+        lock_holder = """import fcntl, pathlib, sys, time
+with pathlib.Path(sys.argv[1]).open('r+') as stream:
+    fcntl.flock(stream, getattr(fcntl, sys.argv[2]))
+    print('ready', flush=True)
+    time.sleep(float(sys.argv[3]))
+"""
+        lock_caller = """import runpy, sys, time
+module = runpy.run_path(sys.argv[1])
+role = sys.argv[2]
+if sys.argv[3] == 'probe':
+    print('live' if module['live_record'](role) else 'stale')
+else:
+    flock = module['fcntl'].flock
+    first_blocked = [False]
+    def report_blocked(stream, operation):
+        try:
+            return flock(stream, operation)
+        except BlockingIOError:
+            if not first_blocked[0]:
+                print('blocked', flush=True)
+                first_blocked[0] = True
+            raise
+    module['fcntl'].flock = report_blocked
+    if sys.argv[3] == 'late':
+        def pause_until_release(seconds):
+            print('sleeping', flush=True)
+            input()
+        module['time'].sleep = pause_until_release
+    print('ready', flush=True)
+    input()
+    started = time.monotonic()
+    try:
+        session = module['register'](role, 'new')
+    except ValueError as failure:
+        print(f'{time.monotonic() - started:.6f}\\t{failure}')
+        sys.exit(1)
+    print(session)
+    module['release'](role, session)
+"""
+        def held_lock(lock_type, seconds):
+            holder = subprocess.Popen([sys.executable, '-c', lock_holder, str(lock_file),
+                                       lock_type, str(seconds)], cwd=project, env=env,
+                                      text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            assert holder.stdout.readline().strip() == 'ready', holder.stderr.read()
+            return holder
+
+        for lock_type, expected in (('LOCK_SH', 'stale'), ('LOCK_EX', 'live')):
+            holder = held_lock(lock_type, 5)
+            try:
+                probe = subprocess.run([sys.executable, '-c', lock_caller,
+                                        str(root / 'lib/tower_msg.py'), lock_role, 'probe'],
+                                       cwd=project, env=env, text=True, capture_output=True, timeout=5)
+                assert probe.returncode == 0 and probe.stdout.strip() == expected, probe.stderr + probe.stdout
+            finally:
+                holder.terminate()
+                holder.communicate(timeout=5)
+
+        for lock_type, attempt_type in (('LOCK_SH', 'quick'), ('LOCK_EX', 'held'),
+                                        ('LOCK_SH', 'late')):
+            (agents / (lock_role + '.json')).write_text(json.dumps(dict(
+                role=lock_role, vendor='old', session='stale-session', pid=123, wake='none')))
+            caller = subprocess.Popen([sys.executable, '-c', lock_caller,
+                                       str(root / 'lib/tower_msg.py'), lock_role, attempt_type],
+                                      cwd=project, env=env, text=True, stdin=subprocess.PIPE,
+                                      stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            assert caller.stdout.readline().strip() == 'ready', caller.stderr.read()
+            holder = held_lock(lock_type, 5)
+            try:
+                caller.stdin.write('\n')
+                caller.stdin.flush()
+                assert caller.stdout.readline().strip() == 'blocked', 'registration did not contend for the lock'
+                if attempt_type in ('quick', 'late'):
+                    if attempt_type == 'late':
+                        assert caller.stdout.readline().strip() == 'sleeping', 'registration did not retry'
+                        time.sleep(0.21)
+                    else:
+                        time.sleep(0.05)
+                    holder.terminate()
+                    holder.wait(timeout=5)
+                    if attempt_type == 'late':
+                        caller.stdin.write('\n')
+                        caller.stdin.flush()
+                output, error = caller.communicate(timeout=5)
+                if attempt_type == 'quick':
+                    assert caller.returncode == 0 and re.fullmatch(r'[0-9a-f]{32}', output.strip()), (
+                        caller.returncode, error, output)
+                else:
+                    assert caller.returncode == 1 and 'Traceback' not in error, (caller.returncode, error, output)
+                    elapsed, failure = output.strip().split('\t', 1)
+                    assert failure == f'role {lock_role} already owned by old pid 123', failure
+                    assert 0.2 <= float(elapsed) <= 1, elapsed
+            finally:
+                if caller.poll() is None:
+                    caller.kill()
+                    caller.communicate(timeout=5)
+                if holder.poll() is None:
+                    holder.terminate()
+                holder.communicate(timeout=5)
+        (agents / (lock_role + '.json')).unlink()
+        lock_file.unlink()
+        lock_dir.rmdir()
+        delayed_start = """import runpy, sys
+module = runpy.run_path(sys.argv[1])
+clock = iter((0, 1))
+module['time'].monotonic = lambda: next(clock, 1)
+try:
+    session = module['register']('delayed-start', 'new')
+except ValueError as failure:
+    print(failure)
+    sys.exit(1)
+print(session)
+module['release']('delayed-start', session)
+"""
+        delayed = subprocess.run([sys.executable, '-c', delayed_start,
+                                  str(root / 'lib/tower_msg.py')], cwd=project, env=env,
+                                 text=True, capture_output=True, timeout=5)
+        assert delayed.returncode == 0 and 'Traceback' not in delayed.stderr, (
+            delayed.returncode, delayed.stdout, delayed.stderr)
+        assert re.fullmatch(r'[0-9a-f]{32}', delayed.stdout.strip()), delayed.stdout
+
         detached_pid = None
         try:
             result = subprocess.run([register, 'detached', '--vendor', 'codex', '--thread', 't-1', '--detach'],

@@ -6,7 +6,7 @@ This normative document describes the messaging that shipped. Cards and handoffs
 
 Each call resolves the runtime root through `tower-locate` and refuses a `copy` resolution. The root uses the directory that holds the real `.tower` after symlinks, relative to that directory's repository top level: `<git common dir>/tower/root` at the top level, or `<git common dir>/tower/projects/<path relative to top>` otherwise. It contains `mailbox/<role>/` and `agents/`. The main checkout and every linked worktree share this root, because it lives under the git common directory. A role must be nonempty, differ from `.` and `..`, and contain neither `/` nor `\`.
 
-`tower-register <role> --vendor V [--vendor-version X] [--thread T]` creates `agents/<role>.lock/session` and takes a nonblocking exclusive `flock`. An owned role fails with `role <role> already owned by <vendor> pid <pid>`. Registration writes a new 128-bit random session id into that file and atomically replaces `agents/<role>.json`. It prints the session id, then waits while holding the lock.
+`tower-register <role> --vendor V [--vendor-version X] [--thread T]` creates `agents/<role>.lock/session` and tries to take an exclusive `flock` every 0.01 second. Registration waits at most 0.2 second for a probe before it reports `role <role> already owned by <vendor> pid <pid>`. Registration writes a new 128-bit random session id into that file and atomically replaces `agents/<role>.json`. It prints the session id, then waits while holding the lock.
 
 | Registry field | Meaning |
 | --- | --- |
@@ -19,7 +19,7 @@ Each call resolves the runtime root through `tower-locate` and refuses a `copy` 
 | `wake` | `native` when the vendor adapter qualifies, otherwise `none`. |
 | `started` | Registration time in UTC ISO-8601 form. |
 
-A record is live only when its JSON file exists, another process holds the `flock` on `agents/<role>.lock/session`, and that file contains the record's `session`. Liveness never checks `pid`. On SIGTERM, SIGINT, SIGHUP, or an exception, `tower-register` removes only its own registration and closes the lock. Process death drops the lock, even if stale JSON remains.
+A liveness probe takes a nonblocking shared `flock` on `agents/<role>.lock/session`. A record is live only when its JSON file exists, another process holds an exclusive lock on that file, and the file contains the record's `session`. Liveness never checks `pid`. On SIGTERM, SIGINT, SIGHUP, or an exception, `tower-register` removes only its own registration and closes the lock. Process death drops the lock, even if stale JSON remains.
 
 `tower agents` prints each registered role, vendor and version, `live` or `stale`, `wake:<native|none>`, `unacknowledged:<n>`, and `undeliverable:<n>`. The unacknowledged count includes `queued`, `claimed`, and `submitted`. A stale record retains its recorded `wake` in this display.
 
