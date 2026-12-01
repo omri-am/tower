@@ -18,6 +18,7 @@ import time
 BIN = Path(__file__).resolve().parent.parent / 'bin'
 STATES = ('queued', 'claimed', 'submitted', 'acknowledged', 'undeliverable', 'tmp')
 DELIVERY_ATTEMPTS = 3
+REGISTRATION_LOCK_WAIT = 0.2
 DELIVERY_TIMEOUT = 30
 DELIVERY_WRAPPER = """import os, signal, subprocess, sys
 
@@ -133,7 +134,7 @@ def live_record(role):
     try:
         with lock_file.open('r+') as stream:
             try:
-                fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                fcntl.flock(stream, fcntl.LOCK_SH | fcntl.LOCK_NB)
             except BlockingIOError:
                 return record if stream.read().strip() == record['session'] else None
     except FileNotFoundError:
@@ -165,13 +166,18 @@ def register(role, vendor, vendor_version='', thread=''):
         pass
     stream = (lock / 'session').open('a+')
     try:
-        try:
-            fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            entry = directory / (role + '.json')
-            owner = json.loads(entry.read_text(encoding='utf-8')) if entry.is_file() else {}
-            raise ValueError(f"role {role} already owned by {owner.get('vendor', 'unknown')} "
-                             f"pid {owner.get('pid', 'unknown')}")
+        deadline = time.monotonic() + REGISTRATION_LOCK_WAIT
+        while True:
+            try:
+                fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() >= deadline:
+                    entry = directory / (role + '.json')
+                    owner = json.loads(entry.read_text(encoding='utf-8')) if entry.is_file() else {}
+                    raise ValueError(f"role {role} already owned by {owner.get('vendor', 'unknown')} "
+                                     f"pid {owner.get('pid', 'unknown')}")
+                time.sleep(0.01)
         session = secrets.token_hex(16)
         stream.seek(0)
         stream.truncate()
