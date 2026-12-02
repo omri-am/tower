@@ -36,6 +36,20 @@ exit 1
 EOF
 chmod +x "$TMP/fake-bin/git"
 
+cat > "$TMP/fake-bin/worktree-fail-git" <<'EOF'
+#!/bin/sh
+case " $* " in
+  *' worktree list --porcelain '*)
+    printf '%s\n' 'fatal: fake worktree failure' 'hint: second line' >&2
+    exit 1
+    ;;
+  *) exec "$REAL_GIT" "$@" ;;
+esac
+EOF
+chmod +x "$TMP/fake-bin/worktree-fail-git"
+mkdir "$TMP/worktree-fail-bin"
+ln -s "$TMP/fake-bin/worktree-fail-git" "$TMP/worktree-fail-bin/git"
+
 cat > "$TMP/fake-bin/long-git" <<'EOF'
 #!/bin/sh
 case " $* " in
@@ -85,6 +99,16 @@ run_locate "$FAILING_GIT_PATH" --from "$OUTSIDE/src"
 assert_empty 'guard: no git entry produces no warning' "$LOCATE_ERR"
 assert_eq 'guard: outside repository resolves its ancestor' "$LOCATE_OUT" "$OUTSIDE"$'\n'ancestor
 assert_status 'guard: outside repository exits successfully' "$LOCATE_STATUS" 0
+
+run_locate "$TMP/worktree-fail-bin:$PATH" --from "$WT/src"
+assert_eq 'failed worktree list warns with the first stderr line' "$LOCATE_ERR" "tower-locate: git worktree list failed in $WT/src: fatal: fake worktree failure; worktree mapping skipped"
+assert_eq 'failed worktree list keeps the per-branch ancestor resolution' "$LOCATE_OUT" "$WT"$'\n'ancestor
+assert_status 'failed worktree list keeps the successful exit status' "$LOCATE_STATUS" 0
+
+run_locate "$TMP/worktree-fail-bin:$PATH" --from "$WT/src" --quiet
+assert_empty 'quiet suppresses the worktree list warning' "$LOCATE_ERR"
+assert_eq 'quiet keeps the per-branch ancestor resolution after worktree list failure' "$LOCATE_OUT" "$WT"$'\n'ancestor
+assert_status 'quiet keeps the successful exit status after worktree list failure' "$LOCATE_STATUS" 0
 
 run_locate "$PATH" --from "$WT/src"
 assert_eq 'guard: working git reports the per-branch copy' "$LOCATE_ERR" "tower-locate: $WT/.tower is a per-branch copy in a linked worktree (non-sidecar mode) - preferring the main checkout"
