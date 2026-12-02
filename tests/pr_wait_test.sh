@@ -122,7 +122,7 @@ assert_eq "later merge is reported without a limit" "$WATCH_OUT" "MERGED $PR"
 assert_eq "later merge needs two polls" "$(wc -l < "$FAKE_GH_CALLS" | tr -d ' ')" "2"
 assert_true "guard: interval 1 sleeps far less than the default 120" test "$ELAPSED_MS" -le 60000
 
-for value in 0 -5 abc 007; do
+for value in 0 -5 abc 007 1.5; do
   run_watch OPEN --max-wait "$value"
   assert_status "invalid max-wait $value exits with usage error" "$WATCH_STATUS" "1"
   assert_eq "invalid max-wait $value prints usage" \
@@ -137,6 +137,26 @@ assert_eq "missing max-wait value prints usage" \
 assert_eq "missing max-wait value skips gh" "$(wc -l < "$FAKE_GH_CALLS" | tr -d ' ')" "0"
 
 USAGE_LINE="usage: tower-pr-wait [<task-id>] [--interval seconds] [--max-wait seconds]"
+
+for option in --interval --max-wait; do
+  run_pr_wait MERGED "$option" 999999999
+  assert_eq "$option accepts nine digits and reaches gh" \
+    "$WATCH_STATUS $WATCH_OUT $(wc -l < "$FAKE_GH_CALLS" | tr -d ' ')" "0 MERGED $PR 1"
+done
+
+for option in --interval --max-wait; do
+  run_pr_wait MERGED "$option" 1000000000
+  assert_eq "$option rejects ten digits with usage" \
+    "$WATCH_STATUS $(printf '%s\n' "$WATCH_ERR" | tail -1)" "1 $USAGE_LINE"
+  assert_eq "$option rejects ten digits before gh" \
+    "$(wc -l < "$FAKE_GH_CALLS" | tr -d ' ')" "0"
+done
+
+run_pr_wait MERGED --max-wait 18446744073709551617
+assert_eq "max-wait rejects an overflowing value with usage" \
+  "$WATCH_STATUS $(printf '%s\n' "$WATCH_ERR" | tail -1)" "1 $USAGE_LINE"
+assert_eq "max-wait rejects an overflowing value before gh" \
+  "$(wc -l < "$FAKE_GH_CALLS" | tr -d ' ')" "0"
 
 for value in 1.5 0 -2 abc 007; do
   run_pr_wait OPEN --interval "$value" --max-wait 2
