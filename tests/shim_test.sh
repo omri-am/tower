@@ -8,6 +8,13 @@ trap 'rm -rf "$TMP"' EXIT
 FAKE_HOME="$TMP/home"
 mkdir -p "$FAKE_HOME"
 
+for command_path in "$ROOT"/bin/*; do
+  [ -f "$command_path" ] || continue
+  command_name="${command_path##*/}"
+  [ "$command_name" = tower ] && continue
+  assert_true "reference names $command_name" grep -Fq -- "$command_name" "$ROOT/docs/REFERENCE.md"
+done
+
 make_root() {
   local dir="$1" version="$2"
   mkdir -p "$dir/bin" "$dir/lib" "$dir/.claude-plugin" "$dir/skills/tower-orchestrator"
