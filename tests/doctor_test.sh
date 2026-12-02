@@ -6,6 +6,17 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
+install_mktemp_logger "$TMP/logger-bin" "$TMP/logger.log"
+LOGGER_FILE="$(PATH="$TMP/logger-bin:$PATH" mktemp)"
+LOGGER_DIR="$(PATH="$TMP/logger-bin:$PATH" mktemp -d)"
+LOGGER_TEMPLATE="$(PATH="$TMP/logger-bin:$PATH" mktemp "$TMP/template.XXXXXX")"
+assert_eq 'mktemp logger records a file' "$(sed -n '1p' "$TMP/logger.log")" "$LOGGER_FILE"
+assert_eq 'mktemp logger records a directory' "$(sed -n '2p' "$TMP/logger.log")" "$LOGGER_DIR"
+assert_eq 'mktemp logger records a template' "$(sed -n '3p' "$TMP/logger.log")" "$LOGGER_TEMPLATE"
+assert_eq 'mktemp logger records exactly three paths' "$(wc -l < "$TMP/logger.log" | tr -d ' ')" 3
+rm -f "$LOGGER_FILE" "$LOGGER_TEMPLATE"
+rmdir "$LOGGER_DIR"
+
 fixture() {
   PROJECT="$TMP/$1"
   new_repo "$PROJECT"
@@ -101,13 +112,14 @@ fixture stale-exclude
 EXCLUDE="$(git -C "$PROJECT" rev-parse --path-format=absolute --git-path info/exclude)"
 printf '.tower/\n.tower-task\n' > "$EXCLUDE"
 BEFORE="$(git hash-object "$EXCLUDE")"
-mkdir "$TMP/doctor-tmp"
-TMPDIR="$TMP/doctor-tmp" doctor
+install_mktemp_logger "$TMP/doctor-mktemp-bin" "$TMP/doctor-mktemp.log"
+PATH="$TMP/doctor-mktemp-bin:$PATH" doctor
 assert_status 'stale exclude pattern requires attention' "$?" 1
 assert_eq 'stale exclude pattern is reported once' "$(grep -c '\[exclude-pattern\]' "$TMP/doctor.out")" 1
 assert_true 'exclude fix names the one-line edit' grep -q 'replace .tower/ with .tower' "$TMP/doctor.out"
 assert_eq 'doctor leaves the exclude file unchanged' "$(git hash-object "$EXCLUDE")" "$BEFORE"
-assert_eq 'doctor removes its empty work tree' "$(ls -A "$TMP/doctor-tmp")" ''
+assert_true 'doctor creates a temporary work tree' test -s "$TMP/doctor-mktemp.log"
+assert_empty 'doctor removes its empty work tree' "$(while IFS= read -r path; do [ ! -e "$path" ] || printf '%s\n' "$path"; done < "$TMP/doctor-mktemp.log")"
 
 PROJECT="$TMP/subdirectory-exclude"
 new_repo "$PROJECT"
@@ -133,11 +145,13 @@ case " \$* " in *' check-ignore '*) exit 128 ;; esac
 exec "$(command -v git)" "\$@"
 EOF
 chmod +x "$TMP/failing-git/git"
-PATH="$TMP/failing-git:$PATH" TMPDIR="$TMP/doctor-tmp" doctor
+install_mktemp_logger "$TMP/failed-doctor-mktemp-bin" "$TMP/failed-doctor-mktemp.log"
+PATH="$TMP/failed-doctor-mktemp-bin:$TMP/failing-git:$PATH" doctor
 assert_status 'unrunnable exclude check requires attention' "$?" 1
 assert_true 'unrunnable exclude check is reported' grep -q 'could not check whether .git/info/exclude ignores the .tower dispatch symlink (git check-ignore exited 128)' "$TMP/doctor.out"
 assert_true 'unrunnable exclude check names the diagnostic command' grep -q 'check-ignore -v .tower to see the error' "$TMP/doctor.out"
-assert_eq 'failed check still removes its empty work tree' "$(ls -A "$TMP/doctor-tmp")" ''
+assert_true 'failed check creates a temporary work tree' test -s "$TMP/failed-doctor-mktemp.log"
+assert_empty 'failed check still removes its empty work tree' "$(while IFS= read -r path; do [ ! -e "$path" ] || printf '%s\n' "$path"; done < "$TMP/failed-doctor-mktemp.log")"
 
 fixture blocked
 new_card "$PROJECT" T001
